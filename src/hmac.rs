@@ -273,6 +273,23 @@ impl Key {
     }
 
     pub(crate) fn sign(&self, data: &[u8], cpu: cpu::Features) -> Result<Tag, InputTooLongError> {
+        // Most inputs (e.g. each PBKDF2 iteration) are shorter than a block;
+        // skip `Context`'s buffering for them.
+        if data.len() < self.inner.algorithm().block_len() {
+            let mut pending = PartialBuffer::new_zeroed();
+            pending
+                .overwrite_at_start_partial(data)
+                .unwrap_or_else(|error::InputTooLongError { .. }| unreachable!());
+            let inner =
+                self.inner
+                    .clone()
+                    .try_finish(&mut pending, cpu)
+                    .map_err(|err| match err {
+                        FinishError::InputTooLong(i) => i,
+                        FinishError::PendingNotAPartialBlock(_) => unreachable!(),
+                    })?;
+            return finish_outer(self.outer.clone(), inner, cpu);
+        }
         let mut ctx = Context::with_key(self);
         ctx.update(data);
         ctx.try_sign(cpu)
@@ -352,35 +369,43 @@ impl Context {
         debug_assert!(self.inner.algorithm().output_len() < algorithm.block_len());
 
         let inner = self.inner.try_finish(cpu_features)?;
-        let inner = inner.as_ref();
-        let mut buffer = PartialBuffer::<{ digest::MAX_BLOCK_LEN }>::new_zeroed();
-        const _BUFFER_IS_LARGE_ENOUGH_TO_HOLD_INNER: () =
-            assert!(digest::MAX_OUTPUT_LEN < digest::MAX_BLOCK_LEN);
-        buffer.overwrite_at_start_partial(inner).unwrap_or_else(
-            |error::InputTooLongError { .. }| {
-                const _IMPOSSIBLE_BECAUSE: () = _BUFFER_IS_LARGE_ENOUGH_TO_HOLD_INNER;
-                unreachable!()
-            },
-        );
-
-        self.outer
-            .try_finish(&mut buffer, cpu_features)
-            .map(Tag)
-            .map_err(|err| match err {
-                FinishError::InputTooLong(i) => {
-                    // Unreachable, as we gave the inner context exactly the
-                    // same input we gave the outer context, and
-                    // `inner.try_finish` already succeeded. However, it is
-                    // quite difficult to prove this, and we already return
-                    // `InputTooLongError`, so just forward it along.
-                    i
-                }
-                FinishError::PendingNotAPartialBlock(_) => {
-                    // Follows from the assertions above.
-                    unreachable!()
-                }
-            })
+        finish_outer(self.outer, inner, cpu_features)
     }
+}
+
+fn finish_outer(
+    outer: digest::BlockContext,
+    inner: Digest,
+    cpu_features: cpu::Features,
+) -> Result<Tag, InputTooLongError> {
+    let inner = inner.as_ref();
+    let mut buffer = PartialBuffer::<{ digest::MAX_BLOCK_LEN }>::new_zeroed();
+    const _BUFFER_IS_LARGE_ENOUGH_TO_HOLD_INNER: () =
+        assert!(digest::MAX_OUTPUT_LEN < digest::MAX_BLOCK_LEN);
+    buffer.overwrite_at_start_partial(inner).unwrap_or_else(
+        |error::InputTooLongError { .. }| {
+            const _IMPOSSIBLE_BECAUSE: () = _BUFFER_IS_LARGE_ENOUGH_TO_HOLD_INNER;
+            unreachable!()
+        },
+    );
+
+    outer
+        .try_finish(&mut buffer, cpu_features)
+        .map(Tag)
+        .map_err(|err| match err {
+            FinishError::InputTooLong(i) => {
+                // Unreachable, as we gave the inner context exactly the
+                // same input we gave the outer context, and
+                // `inner.try_finish` already succeeded. However, it is
+                // quite difficult to prove this, and we already return
+                // `InputTooLongError`, so just forward it along.
+                i
+            }
+            FinishError::PendingNotAPartialBlock(_) => {
+                // Follows from the assertions above.
+                unreachable!()
+            }
+        })
 }
 
 /// Calculates the HMAC of `data` using the key `key` in one step.
