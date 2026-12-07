@@ -84,9 +84,22 @@ pub mod env {
 pub fn root_dir() -> PathBuf {
     // Avoid assuming the working directory is the same is the $CARGO_MANIFEST_DIR so that toolchains
     // which may assume other working directories can still build this code.
-    PathBuf::from(
+    let manifest_dir = PathBuf::from(
         env::var_os(&env::CARGO_MANIFEST_DIR).expect("CARGO_MANIFEST_DIR should always be set"),
-    )
+    );
+
+    // When the working directory is $CARGO_MANIFEST_DIR, as it is when
+    // building with Cargo, use relative paths so that the absolute path of
+    // the build directory isn't embedded into the compiled code, e.g. via
+    // `__FILE__` or sanitizer (ASan/UBSan) metadata.
+    let is_working_dir = std::env::current_dir()
+        .and_then(|cwd| Ok(fs::canonicalize(cwd)? == fs::canonicalize(&manifest_dir)?))
+        .unwrap_or(false);
+    if is_working_dir {
+        PathBuf::new()
+    } else {
+        manifest_dir
+    }
 }
 
 pub fn extern_c_prefix(component: &str) -> String {
