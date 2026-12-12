@@ -30,7 +30,8 @@ fn ml_kem_768_deterministic_and_seed_round_trip() {
     let receiver_secret = key_pair.decapsulation_key().decapsulate(&ciphertext);
     assert_eq!(sender_secret, receiver_secret);
 
-    let restored = DecapsulationKey::from_seed(&key_pair.decapsulation_key().to_seed()).unwrap();
+    let restored =
+        DecapsulationKey::from_seed(&key_pair.decapsulation_key().to_seed().unwrap()).unwrap();
     let receiver_secret = restored.decapsulation_key().decapsulate(&ciphertext);
     assert_eq!(sender_secret, receiver_secret);
 }

@@ -12,6 +12,7 @@ use ml_kem::{
     B32, EncapsulationKey768, MlKem768, Seed,
     kem::{Decapsulate, FromSeed, KeyExport, TryKeyInit},
 };
+use zeroize::Zeroize;
 
 /// ML-KEM-768 encapsulation key size in bytes.
 pub const ENCAPSULATION_KEY_BYTES: usize = 1184;
@@ -57,14 +58,16 @@ impl DecapsulationKey {
     /// Generates a key pair using `rng`.
     pub fn generate(rng: &dyn rand::SecureRandom) -> Result<KeyPair, Unspecified> {
         let mut seed = [0u8; SEED_BYTES];
-        rng.fill(&mut seed)?;
-        Self::from_seed(&seed)
+        let result = rng.fill(&mut seed).and_then(|_| Self::from_seed(&seed));
+        seed.zeroize();
+        result
     }
 
     /// Initializes a key pair deterministically from a 64-byte seed.
     pub fn from_seed(seed: &[u8; SEED_BYTES]) -> Result<KeyPair, Unspecified> {
-        let seed: Seed = (*seed).into();
-        let (dk, ek) = <MlKem768 as FromSeed>::from_seed(&seed);
+        let mut seed_copy: Seed = (*seed).into();
+        let (dk, ek) = <MlKem768 as FromSeed>::from_seed(&seed_copy);
+        seed_copy.zeroize();
         Ok(KeyPair {
             decapsulation_key: DecapsulationKey { inner: dk },
             encapsulation_key: EncapsulationKey { inner: ek },
@@ -72,23 +75,22 @@ impl DecapsulationKey {
     }
 
     /// Serializes the key as its compact 64-byte seed.
-    pub fn to_seed(&self) -> [u8; SEED_BYTES] {
-        let seed = self.inner.to_seed().unwrap_or_else(|| {
-            // ML-KEM keys created by this module always use a seed-backed key.
-            Seed::default()
-        });
+    pub fn to_seed(&self) -> Result<[u8; SEED_BYTES], Unspecified> {
+        let mut seed = self.inner.to_seed().ok_or(Unspecified)?;
         let mut out = [0u8; SEED_BYTES];
         out.copy_from_slice(seed.as_slice());
-        out
+        seed.zeroize();
+        Ok(out)
     }
 
     /// Decapsulates a ciphertext to the 32-byte shared secret.
     pub fn decapsulate(&self, ciphertext: &Ciphertext) -> [u8; SHARED_SECRET_BYTES] {
         let array = ml_kem::kem::Ciphertext::<MlKem768>::try_from(&ciphertext.0[..])
             .expect("ciphertext length is validated at construction");
-        let shared = self.inner.decapsulate(&array);
+        let mut shared = self.inner.decapsulate(&array);
         let mut out = [0u8; SHARED_SECRET_BYTES];
         out.copy_from_slice(shared.as_slice());
+        shared.zeroize();
         out
     }
 }
@@ -131,27 +133,46 @@ impl EncapsulationKey {
         rng: &dyn rand::SecureRandom,
     ) -> Result<(Ciphertext, [u8; SHARED_SECRET_BYTES]), Unspecified> {
         let mut message = [0u8; SHARED_SECRET_BYTES];
-        rng.fill(&mut message)?;
-        let message: B32 = message.into();
-        let (ciphertext, shared) = self.inner.encapsulate_deterministic(&message);
+        if let Err(error) = rng.fill(&mut message) {
+            message.zeroize();
+            return Err(error);
+        }
+        let mut message_array: B32 = message.into();
+        message.zeroize();
+        let (ciphertext, mut shared) = self.inner.encapsulate_deterministic(&message_array);
+        message_array.zeroize();
         let mut ciphertext_bytes = [0u8; CIPHERTEXT_BYTES];
         ciphertext_bytes.copy_from_slice(ciphertext.as_slice());
         let mut shared_bytes = [0u8; SHARED_SECRET_BYTES];
         shared_bytes.copy_from_slice(shared.as_slice());
+        shared.zeroize();
         Ok((Ciphertext(ciphertext_bytes), shared_bytes))
     }
 
-    /// Encapsulates a shared secret deterministically from a 32-byte message.
+    /// Encapsulates a shared secret deterministically from `message`.
+    ///
+    /// <div class="warning">
+    /// This is a hazard-only API intended for known-answer tests and deterministic
+    /// interoperability testing. The caller must provide a cryptographically
+    /// unpredictable 32-byte message for normal use. Reusing or leaking `message`
+    /// can catastrophically compromise encapsulation. Use [`EncapsulationKey::encapsulate`]
+    /// with `ring::rand::SecureRandom` for normal operation.
+    /// </div>
+    #[doc(hidden)]
     pub fn encapsulate_deterministic(
         &self,
         message: &[u8; SHARED_SECRET_BYTES],
     ) -> (Ciphertext, [u8; SHARED_SECRET_BYTES]) {
-        let message: B32 = (*message).into();
-        let (ciphertext, shared) = self.inner.encapsulate_deterministic(&message);
+        let mut message_copy = *message;
+        let mut message_array: B32 = message_copy.into();
+        message_copy.zeroize();
+        let (ciphertext, mut shared) = self.inner.encapsulate_deterministic(&message_array);
+        message_array.zeroize();
         let mut ciphertext_bytes = [0u8; CIPHERTEXT_BYTES];
         ciphertext_bytes.copy_from_slice(ciphertext.as_slice());
         let mut shared_bytes = [0u8; SHARED_SECRET_BYTES];
         shared_bytes.copy_from_slice(shared.as_slice());
+        shared.zeroize();
         (Ciphertext(ciphertext_bytes), shared_bytes)
     }
 }

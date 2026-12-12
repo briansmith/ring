@@ -164,7 +164,8 @@ cfg-if = { version = "1.0.0", default-features = false }
 # see https://github.com/rust-random/getrandom/pull/824.
 getrandom = { version = "0.4.3" }
 hybrid-array = { version = "0.4.16", default-features = false, features = ["extra-sizes"] }
-ml-kem = { version = "0.3.3", default-features = false }
+ml-kem = { version = "0.3.3", default-features = false, features = ["zeroize"] }
+zeroize = { version = "1.8.1", default-features = false }
 
 untrusted = { version = "0.9" }
 
