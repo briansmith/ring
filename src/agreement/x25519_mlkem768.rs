@@ -8,9 +8,9 @@
 //!
 //! This implements the group's key-share encoding and shared-secret
 //! computation. It does not implement TLS negotiation or the TLS key schedule.
-//! See the [TLS hybrid ECDHE-MLKEM specification] for the wire format.
+//! See [RFC 10024] for the wire format.
 //!
-//! [TLS hybrid ECDHE-MLKEM specification]: https://datatracker.ietf.org/doc/draft-ietf-tls-ecdhe-mlkem/
+//! [RFC 10024]: https://www.rfc-editor.org/rfc/rfc10024.html
 
 use super::{EphemeralPrivateKey, UnparsedPublicKey, X25519, agree_ephemeral};
 use crate::{error::Unspecified, ml_kem, rand};
