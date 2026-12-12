@@ -149,6 +149,7 @@ pub mod ml_kem;
 pub mod pbkdf2;
 pub mod pkcs8;
 pub mod rand;
+pub mod slh_dsa;
 
 pub mod rsa;
 
