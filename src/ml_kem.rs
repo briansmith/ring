@@ -149,16 +149,11 @@ impl EncapsulationKey {
         Ok((Ciphertext(ciphertext_bytes), shared_bytes))
     }
 
-    /// Encapsulates a shared secret deterministically from `message`.
+    /// Encapsulates deterministically for known-answer and interoperability tests.
     ///
-    /// <div class="warning">
-    /// This is a hazard-only API intended for known-answer tests and deterministic
-    /// interoperability testing. The caller must provide a cryptographically
-    /// unpredictable 32-byte message for normal use. Reusing or leaking `message`
-    /// can catastrophically compromise encapsulation. Use [`EncapsulationKey::encapsulate`]
-    /// with `ring::rand::SecureRandom` for normal operation.
-    /// </div>
-    #[doc(hidden)]
+    /// Enabled by the `ml-kem-test-vectors` feature. Use
+    /// [`EncapsulationKey::encapsulate`] with fresh secure randomness outside tests.
+    #[cfg(feature = "ml-kem-test-vectors")]
     pub fn encapsulate_deterministic(
         &self,
         message: &[u8; SHARED_SECRET_BYTES],

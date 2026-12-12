@@ -17,8 +17,17 @@ fn ml_kem_768_round_trip() {
         sender_secret,
         key_pair.decapsulation_key().decapsulate(&ciphertext)
     );
+
+    let seed = key_pair.decapsulation_key().to_seed().unwrap();
+    let restored = DecapsulationKey::from_seed(&seed).unwrap();
+    assert_eq!(restored.encapsulation_key().to_bytes(), encoded);
+    assert_eq!(
+        restored.decapsulation_key().decapsulate(&ciphertext),
+        sender_secret
+    );
 }
 
+#[cfg(feature = "ml-kem-test-vectors")]
 #[test]
 fn ml_kem_768_deterministic_and_seed_round_trip() {
     let seed = [7u8; 64];

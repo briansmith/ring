@@ -195,6 +195,8 @@ dev_urandom_fallback = []
 less-safe-getrandom-custom-or-rdrand = []
 less-safe-getrandom-espidf = []
 slow_tests = []
+# Enables deterministic ML-KEM encapsulation for known-answer vectors.
+ml-kem-test-vectors = []
 std = ["alloc"]
 unstable-testing-arm-no-hw = []
 unstable-testing-arm-no-neon = []
