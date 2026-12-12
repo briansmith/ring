@@ -194,6 +194,7 @@ cc = { version = "1.2.57", default-features = false }
 default = ["alloc", "dev_urandom_fallback"]
 alloc = []
 dev_urandom_fallback = []
+ml-kem-test-vectors = []
 less-safe-getrandom-custom-or-rdrand = []
 less-safe-getrandom-espidf = []
 slow_tests = []

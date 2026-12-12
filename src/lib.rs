@@ -19,6 +19,8 @@
 //!     <th>Description
 //! <tr><td><code>alloc (default)</code>
 //!     <td>Enable features that require use of the heap, RSA in particular.
+//! <tr><td><code>ml-kem-test-vectors</code>
+//!     <td>Expose deterministic ML-KEM encapsulation for test-vector use only.
 //! <tr><td><code>less-safe-getrandom-custom-or-rdrand</code>
 //!     <td>Treat user-provided ("custom") and RDRAND-based <code>getrandom</code>
 //!         implementations as secure random number generators (see

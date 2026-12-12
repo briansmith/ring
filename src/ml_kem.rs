@@ -159,6 +159,7 @@ impl EncapsulationKey {
     /// with `ring::rand::SecureRandom` for normal operation.
     /// </div>
     #[doc(hidden)]
+    #[cfg(feature = "ml-kem-test-vectors")]
     pub fn encapsulate_deterministic(
         &self,
         message: &[u8; SHARED_SECRET_BYTES],
@@ -352,6 +353,7 @@ macro_rules! define_ml_kem {
                 /// for normal operation.
                 /// </div>
                 #[doc(hidden)]
+                #[cfg(feature = "ml-kem-test-vectors")]
                 pub fn encapsulate_deterministic(
                     &self,
                     message: &[u8; SHARED_SECRET_BYTES],

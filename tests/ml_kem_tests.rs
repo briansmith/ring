@@ -20,6 +20,7 @@ fn ml_kem_768_round_trip() {
 }
 
 #[test]
+#[cfg(feature = "ml-kem-test-vectors")]
 fn ml_kem_768_deterministic_and_seed_round_trip() {
     let seed = [7u8; 64];
     let key_pair = DecapsulationKey::from_seed(&seed).unwrap();
