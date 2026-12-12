@@ -1,3 +1,5 @@
+#![cfg(feature = "slh-dsa")]
+
 use ring::{rand, slh_dsa};
 
 #[test]

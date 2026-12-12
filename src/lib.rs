@@ -21,6 +21,8 @@
 //!     <td>Enable features that require use of the heap, RSA in particular.
 //! <tr><td><code>ml-kem-test-vectors</code>
 //!     <td>Expose deterministic ML-KEM encapsulation for test-vector use only.
+//! <tr><td><code>slh-dsa</code>
+//!     <td>Enable SLH-DSA support from NIST FIPS 205.
 //! <tr><td><code>less-safe-getrandom-custom-or-rdrand</code>
 //!     <td>Treat user-provided ("custom") and RDRAND-based <code>getrandom</code>
 //!         implementations as secure random number generators (see
@@ -149,6 +151,7 @@ pub mod ml_kem;
 pub mod pbkdf2;
 pub mod pkcs8;
 pub mod rand;
+#[cfg(feature = "slh-dsa")]
 pub mod slh_dsa;
 
 pub mod rsa;
