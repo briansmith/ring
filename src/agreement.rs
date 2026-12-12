@@ -61,11 +61,14 @@
 // Model."
 
 use crate::{cpu, debug, ec, error, rand};
+use zeroize::Zeroizing;
 
 pub use crate::ec::{
     curve25519::x25519::X25519,
     suite_b::ecdh::{ECDH_P256, ECDH_P384},
 };
+
+pub mod x25519_mlkem768;
 
 /// A key agreement algorithm.
 pub struct Algorithm {
@@ -289,13 +292,12 @@ fn agree_ephemeral_<R>(
     // NSA Guide Step 1 is handled by `EphemeralPrivateKey::generate()` and
     // `EphemeralPrivateKey::compute_public_key()`.
 
-    let mut shared_key = [0u8; ec::ELEM_MAX_BYTES];
+    let mut shared_key = Zeroizing::new([0u8; ec::ELEM_MAX_BYTES]);
     let shared_key = &mut shared_key[..alg.curve.elem_scalar_seed_len];
 
     // NSA Guide Steps 2, 3, and 4.
     //
-    // We have a pretty liberal interpretation of the NIST's spec's "Destroy"
-    // that doesn't meet the NSA requirement to "zeroize."
+    // The raw shared secret is zeroized when `shared_key` is dropped.
     (alg.ecdh)(
         shared_key,
         &my_private_key.private_key,
@@ -305,7 +307,5 @@ fn agree_ephemeral_<R>(
 
     // NSA Guide Steps 5 and 6.
     //
-    // Again, we have a pretty liberal interpretation of the NIST's spec's
-    // "Destroy" that doesn't meet the NSA requirement to "zeroize."
     Ok(kdf(shared_key))
 }
