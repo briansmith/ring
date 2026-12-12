@@ -168,6 +168,8 @@ ml-kem = { version = "0.3.3", default-features = false, features = ["zeroize"] }
 zeroize = { version = "1.8.1", default-features = false }
 
 untrusted = { version = "0.9" }
+ml-dsa = { version = "0.1.0", default-features = false, features = ["rand_core", "zeroize"] }
+rand_core = { version = "0.10.1", default-features = false }
 
 [target.'cfg(all(any(all(target_arch = "aarch64", target_endian = "little"), all(target_arch = "arm", target_endian = "little")), any(target_os = "android", target_os = "linux")))'.dependencies]
 libc = { version = "0.2.172", default-features = false }

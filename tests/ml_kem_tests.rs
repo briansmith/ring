@@ -35,3 +35,29 @@ fn ml_kem_768_deterministic_and_seed_round_trip() {
     let receiver_secret = restored.decapsulation_key().decapsulate(&ciphertext);
     assert_eq!(sender_secret, receiver_secret);
 }
+
+macro_rules! check_ml_kem_parameter_set {
+    ($name:ident, $api:ident) => {
+        #[test]
+        fn $name() {
+            let rng = rand::SystemRandom::new();
+            let key_pair = ring::ml_kem::$api::DecapsulationKey::generate(&rng).unwrap();
+            let encapsulation_key = ring::ml_kem::$api::EncapsulationKey::from_bytes(
+                &key_pair.encapsulation_key().to_bytes(),
+            )
+            .unwrap();
+            let (ciphertext, sender_secret) = encapsulation_key.encapsulate(&rng).unwrap();
+            assert_eq!(
+                key_pair.decapsulation_key().decapsulate(&ciphertext),
+                sender_secret
+            );
+            assert_eq!(
+                ring::ml_kem::$api::Ciphertext::from_bytes(ciphertext.as_bytes()).unwrap(),
+                ciphertext
+            );
+        }
+    };
+}
+
+check_ml_kem_parameter_set!(ml_kem_512_round_trip, ml_kem_512);
+check_ml_kem_parameter_set!(ml_kem_1024_round_trip, ml_kem_1024);
