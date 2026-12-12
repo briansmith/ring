@@ -142,6 +142,7 @@ pub mod error;
 pub mod hkdf;
 pub mod hmac;
 mod limb;
+pub mod ml_kem;
 pub mod pbkdf2;
 pub mod pkcs8;
 pub mod rand;
