@@ -39,7 +39,9 @@ fn constant_time_conditional_memcpy() {
 
 #[test]
 fn constant_time_conditional_memxor() {
-    const LEN: usize = 3 * 32;
+    // Not a whole number of 32-byte vectors, so that the tail loop in
+    // `constant_time_conditional_memxor` is covered too.
+    const LEN: usize = 3 * 32 + 5;
     test_constant_time_conditional_mem_x::<LEN>(
         |b, out, input| {
             prefixed_extern! {
