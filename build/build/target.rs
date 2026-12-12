@@ -51,6 +51,7 @@ pub struct Target {
     pub env: String,
     pub endian: Endian,
     pub out_dir: PathBuf,
+    pub is_native_termux: bool,
 }
 
 pub enum Endian {

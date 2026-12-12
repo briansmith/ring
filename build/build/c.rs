@@ -137,6 +137,16 @@ fn configure_cc(
     };
     let compiler = c.get_compiler();
 
+    if target.is_native_termux
+        && target.os == ANDROID
+        && target.arch == AARCH64
+        && compiler.is_like_clang()
+    {
+        // Termux's Android headers reject the unversioned target emitted by cc-rs.
+        // API 24 is Termux's minimum supported Android version.
+        let _ = c.flag("--target=aarch64-linux-android24");
+    }
+
     let _ = c.include(c_root_dir.join("include"));
     let _ = c.include(include_dir);
     for f in cpp_flags(&compiler) {
