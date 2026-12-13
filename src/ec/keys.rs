@@ -1,5 +1,6 @@
 use super::{Curve, ELEM_MAX_BYTES, SEED_MAX_BYTES};
 use crate::{cpu, error, rand};
+use zeroize::Zeroize;
 
 pub struct KeyPair {
     seed: Seed,
@@ -26,6 +27,12 @@ impl KeyPair {
 pub struct Seed {
     bytes: [u8; SEED_MAX_BYTES],
     curve: &'static Curve,
+}
+
+impl Drop for Seed {
+    fn drop(&mut self) {
+        self.bytes.zeroize();
+    }
 }
 
 impl Seed {
