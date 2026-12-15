@@ -106,12 +106,12 @@ void bssl_constant_time_test_conditional_memcpy(
     constant_time_conditional_memcpy(dst, src, CT_MEMCPY_TEST_LEN, b);
 }
 
-#define CT_MEMXOR_TEST_LEN (3 * 32)
+#define CT_MEMXOR_TEST_BLOCKS 3
 
 // Exposes `constant_time_conditional_memxor` to Rust for tests only.
 void bssl_constant_time_test_conditional_memxor(
-	uint8_t dst[CT_MEMXOR_TEST_LEN],
-        const uint8_t src[CT_MEMXOR_TEST_LEN],
+        uint8_t dst[CT_MEMXOR_TEST_BLOCKS][32],
+        const uint8_t src[CT_MEMXOR_TEST_BLOCKS][32],
         crypto_word_t b) {
-  constant_time_conditional_memxor(dst, src, CT_MEMXOR_TEST_LEN, b);
+  constant_time_conditional_memxor_32(dst, src, CT_MEMXOR_TEST_BLOCKS, b);
 }
