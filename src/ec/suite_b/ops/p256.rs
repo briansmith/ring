@@ -239,30 +239,28 @@ fn p256_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
         binary_op_assign(p256_scalar_mul_mont, acc, b);
     }
 
+    // This addition chain uses 253 squarings and 28 multiplications. Some of
+    // the later additions overlap previously-added bits (i.e. they rely on
+    // carries), so the exponent cannot be read off the windows directly.
+    // Each `x_<hex>` variable holds `a` raised to the power `0x<hex>`.
+
     let b_1 = &a;
 
-    let b_10 = sqr(b_1, cpu); // 2
-    let b_100 = sqr(&b_10, cpu); // 4
-    let b_101 = mul(&b_100, b_1, cpu); // 5
-    let b_111 = mul(&b_101, &b_10, cpu); // 7
+    let x_5 = sqr_mul::<2>(b_1, b_1, cpu); // 5 = 4 + 1
+    let x_14 = sqr_rep::<2>(&x_5, cpu); // 20 = 5 * 4
+    let x_19 = mul(&x_14, &x_5, cpu); // 25 = 20 + 5
+    let x_32 = sqr(&x_19, cpu); // 50 = 25 * 2
+    let x_65 = sqr_mul::<1>(&x_32, b_1, cpu); // 101 = 50 * 2 + 1
+    let x_97 = mul(&x_65, &x_32, cpu); // 151 = 101 + 50
+    let x_25c = sqr_rep::<2>(&x_97, cpu); // 604 = 151 * 4
+    let x_2f3 = mul(&x_25c, &x_97, cpu); // 755 = 604 + 151
+    let x_307 = mul(&x_2f3, &x_14, cpu); // 775 = 755 + 20
+    let x_54f = mul(&x_2f3, &x_25c, cpu); // 1359 = 755 + 604
+    let x_54f0 = sqr_rep::<4>(&x_54f, cpu); // 21744 = 1359 * 16
+    let x_5555 = mul(&x_54f0, &x_65, cpu); // 21845 = 21744 + 101
+    let x_57e3 = mul(&x_54f0, &x_2f3, cpu); // 22499 = 21744 + 755
 
-    let b_1000 = sqr(&b_100, cpu); // 8
-    let b_10000 = sqr(&b_1000, cpu); // 16
-    let b_100000 = sqr(&b_10000, cpu); // 32
-
-    let b_100111 = mul(&b_111, &b_100000, cpu); // 39 = 7 + 32
-    let b_101011 = mul(&b_100, &b_100111, cpu); // 43 = 4 + 39
-    let b_101111 = mul(&b_100, &b_101011, cpu); // 47 = 4 + 39
-    let b_1001111 = mul(&b_100000, &b_101111, cpu); // 79 = 32 + 47
-    let b_86 = sqr(&b_101011, cpu); // 86 = 43 * 2
-    let b_1011011 = mul(&b_101, &b_86, cpu); // 91 = 5 + 86
-    let b_92 = mul(b_1, &b_1011011, cpu); // 92 = 1 + 91
-    let b_1100011 = mul(&b_111, &b_92, cpu); // 99 = 7 + 92
-    let b_10111111 = mul(&b_92, &b_1100011, cpu); // 191 = 92 + 99
-    let b_11011111 = mul(&b_100000, &b_10111111, cpu); // 223 = 32 + 191
-
-    let ff = mul(&b_100000, &b_11011111, cpu); // 255 = 32 + 223
-    let ffff = sqr_mul::<{ 0 + 8 }>(&ff, &ff, cpu);
+    let ffff = sqr_mul::<1>(&x_5555, &x_5555, cpu); // 0xaaaa + 0x5555
     let ffffffff = sqr_mul::<{ 0 + 16 }>(&ffff, &ffff, cpu);
 
     // ffffffff00000000ffffffff
@@ -276,25 +274,21 @@ fn p256_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
     //    1011110011100110111110101010110110100111000101111001111010000100
     //    1111001110111001110010101100001011111100011000110010010101001111
 
-    sqr_mul_acc::<6>(&mut acc, &b_101111, cpu);
-    sqr_mul_acc::<{ 2 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<{ 2 + 8 }>(&mut acc, &b_11011111, cpu);
-    sqr_mul_acc::<{ 1 + 3 }>(&mut acc, &b_101, cpu);
-    sqr_mul_acc::<{ 1 + 7 }>(&mut acc, &b_1011011, cpu);
-    sqr_mul_acc::<{ 1 + 6 }>(&mut acc, &b_100111, cpu);
-    sqr_mul_acc::<{ 3 + 6 }>(&mut acc, &b_101111, cpu);
-    sqr_mul_acc::<{ 2 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<3>(&mut acc, &b_101, cpu);
-    sqr_mul_acc::<{ 4 + 7 }>(&mut acc, &b_1001111, cpu);
-    sqr_mul_acc::<{ 2 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<{ 1 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<{ 2 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<{ 2 + 6 }>(&mut acc, &b_101011, cpu);
-    sqr_mul_acc::<{ 4 + 8 }>(&mut acc, &b_10111111, cpu);
-    sqr_mul_acc::<{ 3 + 7 }>(&mut acc, &b_1100011, cpu);
-    sqr_mul_acc::<{ 2 + 1 }>(&mut acc, b_1, cpu);
-    sqr_mul_acc::<{ 2 + 3 }>(&mut acc, &b_101, cpu);
-    sqr_mul_acc::<{ 1 + 7 }>(&mut acc, &b_1001111, cpu);
+    sqr_mul_acc::<11>(&mut acc, &x_54f, cpu);
+    sqr_mul_acc::<5>(&mut acc, &x_307, cpu);
+    sqr_mul_acc::<4>(&mut acc, &ffff, cpu);
+    sqr_mul_acc::<15>(&mut acc, &x_5555, cpu);
+    sqr_mul_acc::<5>(&mut acc, &x_307, cpu);
+    sqr_mul_acc::<13>(&mut acc, &x_2f3, cpu);
+    sqr_mul_acc::<7>(&mut acc, &x_65, cpu);
+    sqr_mul_acc::<4>(&mut acc, &x_32, cpu);
+    sqr_mul_acc::<8>(&mut acc, &x_2f3, cpu);
+    sqr_mul_acc::<9>(&mut acc, &x_14, cpu);
+    sqr_mul_acc::<6>(&mut acc, &x_57e3, cpu);
+    sqr_mul_acc::<6>(&mut acc, &x_97, cpu);
+    sqr_mul_acc::<14>(&mut acc, &x_57e3, cpu);
+    sqr_mul_acc::<8>(&mut acc, &x_19, cpu);
+    sqr_mul_acc::<13>(&mut acc, &x_54f, cpu);
 
     acc
 }

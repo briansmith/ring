@@ -937,6 +937,69 @@ mod tests {
         scalar_inv_to_mont_zero_test(&p384::PRIVATE_SCALAR_OPS)
     }
 
+    // Checks that `a * a**-1 == 1 (mod n)` for a variety of nonzero `a`.
+    fn scalar_inv_to_mont_test(ops: &PrivateScalarOps) {
+        let cpu = cpu::features();
+        let cops = ops.scalar_ops.common;
+        let n = &cops.scalar_modulus(cpu);
+        let num_limbs = cops.num_limbs.into();
+        let len = cops.len();
+
+        let mut one = ZERO_SCALAR;
+        one.limbs[0] = 1;
+
+        let check = |a: &Scalar| {
+            let a_inv = ops.scalar_inv_to_mont(a, cpu);
+            let product: Scalar = ops.scalar_ops.scalar_product(a, &a_inv, cpu);
+            assert_limbs_are_equal(cops, &product.limbs, &one.limbs);
+        };
+
+        // Small values.
+        for i in 1..=16u8 {
+            let mut bytes = vec![0u8; len];
+            bytes[len - 1] = i;
+            check(
+                &scalar_parse_big_endian_variable(n, AllowZero::No, untrusted::Input::from(&bytes))
+                    .unwrap(),
+            );
+        }
+
+        // n - 1 and n - 2.
+        for d in 1..=2 {
+            let mut a = ZERO_SCALAR;
+            a.limbs[..num_limbs].copy_from_slice(&cops.n.limbs[..num_limbs]);
+            a.limbs[0] -= d;
+            check(&a);
+        }
+
+        // Assorted bit patterns, reduced (mod n).
+        for i in 0..64u8 {
+            let bytes: Vec<u8> = (0..=u8::MAX)
+                .take(len)
+                .map(|j| j.wrapping_mul(0x9d) ^ i.wrapping_mul(0x3b) ^ 0xa5)
+                .collect();
+            let a = scalar_parse_big_endian_partially_reduced_variable_consttime(
+                n,
+                untrusted::Input::from(&bytes),
+            )
+            .unwrap();
+            if cops.is_zero(&a) {
+                continue;
+            }
+            check(&a);
+        }
+    }
+
+    #[test]
+    fn p256_scalar_inv_to_mont_test() {
+        scalar_inv_to_mont_test(&p256::PRIVATE_SCALAR_OPS)
+    }
+
+    #[test]
+    fn p384_scalar_inv_to_mont_test() {
+        scalar_inv_to_mont_test(&p384::PRIVATE_SCALAR_OPS)
+    }
+
     #[test]
     fn p256_point_sum_test() {
         point_sum_test(
