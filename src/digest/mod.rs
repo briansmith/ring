@@ -41,6 +41,8 @@ pub(crate) use self::finish_error::FinishError;
 mod dynstate;
 mod sha1;
 mod sha2;
+#[allow(dead_code)] // Used by the staged internal post-quantum implementations.
+pub(crate) mod sha3;
 
 #[derive(Clone)]
 pub(crate) struct BlockContext {

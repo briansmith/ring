@@ -11,6 +11,10 @@
 //! and [`ml_dsa_87`]. ML-DSA-65 is the recommended balance of security and
 //! performance.
 
+// This experimental implementation is not constant-time; keep it test-only.
+#[cfg(test)]
+mod internal;
+
 use crate::{error::Unspecified, rand};
 use rand_core::{TryCryptoRng, TryRng};
 use zeroize::Zeroize;

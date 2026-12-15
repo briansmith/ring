@@ -554,7 +554,6 @@ dependencies = [
  "cc",
  "cfg-if",
  "getrandom",
- "hybrid-array",
  "libc",
  "ml-dsa",
  "ml-kem",

@@ -74,11 +74,14 @@ pub mod env {
     define_env! { pub(super) CARGO_PKG_VERSION_PATCH: SetByCargo }
     define_env! { pub(super) CARGO_PKG_VERSION_PRE: SetByCargo }
     define_env! { pub(super) DEBUG: SetByCargo }
+    define_env! { pub(super) HOST: SetByCargo }
     define_env! { pub(super) OUT_DIR: SetByCargo }
+    define_env! { pub(super) TARGET: SetByCargo }
 
     // XXX: These don't belong here.
     define_env! { pub PERL_EXECUTABLE: RerunIfChanged }
     define_env! { pub RING_PREGENERATE_ASM: RerunIfChanged }
+    define_env! { pub TERMUX_VERSION: RerunIfChanged }
 }
 
 pub fn root_dir() -> PathBuf {
@@ -112,7 +115,7 @@ impl Target {
     pub fn new_from_env() -> Self {
         let arch = env::var(&env::CARGO_CFG_TARGET_ARCH).unwrap();
         let os = env::var(&env::CARGO_CFG_TARGET_OS).unwrap();
-        let env = env::var(&env::CARGO_CFG_TARGET_ENV).unwrap();
+        let target_env = env::var(&env::CARGO_CFG_TARGET_ENV).unwrap();
         let endian = env::var(&env::CARGO_CFG_TARGET_ENDIAN).unwrap();
         let endian = if endian == "little" {
             Endian::Little
@@ -121,13 +124,16 @@ impl Target {
         };
 
         let out_dir = PathBuf::from(env::var_os(&env::OUT_DIR).unwrap());
+        let is_native_termux = env::var(&env::HOST).unwrap() == env::var(&env::TARGET).unwrap()
+            && env::var_os(&env::TERMUX_VERSION).is_some();
 
         Self {
             arch,
             os,
-            env,
+            env: target_env,
             endian,
             out_dir,
+            is_native_termux,
         }
     }
 }
