@@ -66,23 +66,6 @@ pub(super) mod featureflags {
             let detected = detected & !filtered;
             let merged = CAPS_STATIC | detected;
 
-            #[cfg(target_has_atomic = "32")]
-            if (merged & Neon::mask()) == Neon::mask() {
-                use core::sync::atomic::{AtomicU32, Ordering};
-
-                // `neon_available` is declared as `alignas(4) uint32_t` in the C code.
-                // AtomicU32 is `#[repr(C, align(4))]`.
-                prefixed_extern! {
-                    unsafe static neon_available: AtomicU32;
-                }
-                // SAFETY: The C code only reads `neon_available`, and its
-                // reads are synchronized through the `OnceNonZeroU32`
-                // Acquire/Release semantics as we ensure we have a
-                // `cpu::Features` instance before calling into the C code.
-                let p = unsafe { &neon_available };
-                p.store(1, Ordering::Relaxed);
-            }
-
             Shift::INITIALIZED_MASK | merged
         }
 
@@ -103,8 +86,7 @@ pub(super) mod featureflags {
         features.get()
     }
 
-    // We have a separate flag for NEON, so we need Acquire/Release ordering.
-    static FEATURES: race::OnceNonZeroU32<race::AcquireRelease> = race::OnceNonZeroU32::new();
+    static FEATURES: race::OnceNonZeroU32<race::Relaxed> = race::OnceNonZeroU32::new();
 
     // XXX: 32-bit ARM doesn't support any static feature detection yet, except on nightly.
     // `target_os = "vita"` always has NEON, but it doesn't have a stable toolchain.

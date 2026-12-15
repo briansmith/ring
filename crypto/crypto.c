@@ -29,6 +29,4 @@
 // These are declared as `AtomicU32` on the Rust side.
 HIDDEN uint32_t avx2_available = 0;
 HIDDEN uint32_t adx_bmi2_available = 0;
-#elif defined(OPENSSL_ARM)
-HIDDEN uint32_t neon_available = 0;
 #endif
