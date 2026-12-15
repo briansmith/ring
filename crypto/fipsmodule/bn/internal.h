@@ -108,22 +108,13 @@ static inline void bn_mul_mont_small(
     bn_mul_mont_nohw(rp, ap, bp, np, n0, num);
 }
 #elif defined(OPENSSL_ARM)
-void bn_mul8x_mont_neon(BN_ULONG *rp, const BN_ULONG *ap, const BN_ULONG *bp,
-                        const BN_ULONG *np, const BN_ULONG *n0, size_t num);
 void bn_mul_mont_nohw(BN_ULONG *rp, const BN_ULONG *ap, const BN_ULONG *bp,
                       const BN_ULONG *np, const BN_ULONG *n0, size_t num);
 static inline void bn_mul_mont_small(
     BN_ULONG *rp, const BN_ULONG *ap, const BN_ULONG *bp,
     const BN_ULONG *np, const BN_ULONG *n0, size_t num) {
-    // Approximate what `bn_mul_mont` did so that the NEON version for P-256
-    // when practical.
-    if (num == 8) {
-        // XXX: This should not be accessing `neon_available` directly.
-        if (neon_available) {
-            bn_mul8x_mont_neon(rp, ap, bp, np, n0, num);
-            return;
-        }
-    }
+    // The NEON version was dropped as we expect 32-bit ARM and 256-bit ECC is
+    // now not a combination worth optimizing for.
     bn_mul_mont_nohw(rp, ap, bp, np, n0, num);
 }
 #else

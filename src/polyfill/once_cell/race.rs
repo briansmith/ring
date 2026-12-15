@@ -48,9 +48,7 @@ pub trait Ordering {
 }
 
 cfg_if! {
-    if #[cfg(any(all(target_arch = "arm", target_endian = "little"),
-                 target_arch = "x86",
-                 target_arch = "x86_64"))]
+    if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         pub struct AcquireRelease(());
 
@@ -62,7 +60,7 @@ cfg_if! {
 }
 
 cfg_if! {
-    if #[cfg(all(target_arch = "aarch64", target_endian = "little"))] {
+    if #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), target_endian = "little"))] {
         pub struct Relaxed(());
 
         impl Ordering for Relaxed {

@@ -565,7 +565,6 @@ static SYMBOLS_TO_PREFIX: &[&str] = &[
     "ecp_nistz256_neg",
     "ecp_nistz256_select_w5",
     "ecp_nistz256_select_w7",
-    "neon_available",
     "p256_mul_mont",
     "p256_point_add",
     "p256_point_add_affine",
