@@ -59,7 +59,7 @@ pub static PRIVATE_KEY_OPS: PrivateKeyOps = PrivateKeyOps {
     common: &COMMON_OPS,
     elem_inv_squared: p384_elem_inv_squared,
     point_mul_base_impl: p384_point_mul_base_impl,
-    point_mul_impl: p384_point_mul,
+    point_mul_impl: p384_point_mul_impl,
     point_add_jacobian_impl: p384_point_add,
 };
 
@@ -139,6 +139,23 @@ fn p384_point_mul_base_impl(a: &Scalar, cpu: cpu::Features) -> Point {
     // XXX: Not efficient. TODO: Precompute multiples of the generator.
     let generator = (Elem::from(&GENERATOR.0), Elem::from(&GENERATOR.1));
     PRIVATE_KEY_OPS.point_mul(a, &generator, cpu)
+}
+
+fn p384_point_mul_impl(
+    p_scalar: &Scalar,
+    (p_x, p_y): &(Elem<R>, Elem<R>),
+    _cpu: cpu::Features,
+) -> Point {
+    let mut r = Point::new_at_infinity();
+    unsafe {
+        p384_point_mul(
+            r.xyz.as_mut_ptr(),
+            p_scalar.limbs.as_ptr(),
+            p_x.limbs.as_ptr(),
+            p_y.limbs.as_ptr(),
+        );
+    }
+    r
 }
 
 pub static PUBLIC_KEY_OPS: PublicKeyOps = PublicKeyOps {

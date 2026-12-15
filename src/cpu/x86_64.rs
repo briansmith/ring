@@ -214,17 +214,6 @@ fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
     // "14.7.1 Detection of Intel AVX2 Hardware support"
     if avx_available && check(extended_features_ebx, 5) {
         set(&mut caps, Shift::Avx2);
-
-        // Declared as `uint32_t` in the C code.
-        prefixed_extern! {
-            unsafe static avx2_available: AtomicU32;
-        }
-        // SAFETY: The C code only reads `avx2_available`, and its reads are
-        // synchronized through the `OnceNonZeroU32` Acquire/Release
-        // semantics as we ensure we have a `cpu::Features` instance before
-        // calling into the C code.
-        let flag = unsafe { &avx2_available };
-        flag.store(1, core::sync::atomic::Ordering::Relaxed);
     }
 
     // Intel: "12.13.4 Checking for Intel AES-NI Support"

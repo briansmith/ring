@@ -288,12 +288,7 @@ pub struct PrivateKeyOps {
     pub common: &'static CommonOps,
     elem_inv_squared: fn(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R>,
     point_mul_base_impl: fn(a: &Scalar, cpu: cpu::Features) -> Point,
-    point_mul_impl: unsafe extern "C" fn(
-        r: *mut Limb,          // [3][num_limbs]
-        p_scalar: *const Limb, // [num_limbs]
-        p_x: *const Limb,      // [num_limbs]
-        p_y: *const Limb,      // [num_limbs]
-    ),
+    point_mul_impl: fn(p_scalar: &Scalar, p_xy: &(Elem<R>, Elem<R>), cpu: cpu::Features) -> Point,
     point_add_jacobian_impl: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
 }
 
@@ -311,19 +306,10 @@ impl PrivateKeyOps {
     pub(super) fn point_mul(
         &self,
         p_scalar: &Scalar,
-        (p_x, p_y): &(Elem<R>, Elem<R>),
-        _cpu: cpu::Features,
+        p_xy: &(Elem<R>, Elem<R>),
+        cpu: cpu::Features,
     ) -> Point {
-        let mut r = Point::new_at_infinity();
-        unsafe {
-            (self.point_mul_impl)(
-                r.xyz.as_mut_ptr(),
-                p_scalar.limbs.as_ptr(),
-                p_x.limbs.as_ptr(),
-                p_y.limbs.as_ptr(),
-            );
-        }
-        r
+        (self.point_mul_impl)(p_scalar, p_xy, cpu)
     }
 
     #[inline]

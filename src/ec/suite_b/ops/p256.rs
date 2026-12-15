@@ -18,6 +18,7 @@ use super::{
     elem_sqr_rep, *,
 };
 use cfg_if::cfg_if;
+use core::ffi::c_int;
 
 pub(super) const NUM_LIMBS: usize = 256 / LIMB_BITS;
 
@@ -47,7 +48,7 @@ pub static PRIVATE_KEY_OPS: PrivateKeyOps = PrivateKeyOps {
     common: &COMMON_OPS,
     elem_inv_squared: p256_elem_inv_squared,
     point_mul_base_impl: p256_point_mul_base_impl,
-    point_mul_impl: p256_point_mul,
+    point_mul_impl: p256_point_mul_impl,
     point_add_jacobian_impl: p256_point_add,
 };
 
@@ -112,17 +113,61 @@ fn p256_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
     acc
 }
 
-fn p256_point_mul_base_impl(g_scalar: &Scalar, _cpu: cpu::Features) -> Point {
+// Returns nonzero iff the C code should use its AVX2 implementations.
+fn use_avx2(cpu: cpu::Features) -> c_int {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use cpu::{GetFeature as _, intel::Avx2};
+        let avx2: Option<Avx2> = cpu.get_feature();
+        c_int::from(avx2.is_some())
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = cpu;
+        0
+    }
+}
+
+fn p256_point_mul_base_impl(g_scalar: &Scalar, cpu: cpu::Features) -> Point {
     prefixed_extern! {
         unsafe fn p256_point_mul_base(
             r: *mut Limb,          // [3][COMMON_OPS.num_limbs]
             g_scalar: *const Limb, // [COMMON_OPS.num_limbs]
+            use_avx2: c_int,
         );
     }
 
     let mut r = Point::new_at_infinity();
     unsafe {
-        p256_point_mul_base(r.xyz.as_mut_ptr(), g_scalar.limbs.as_ptr());
+        p256_point_mul_base(r.xyz.as_mut_ptr(), g_scalar.limbs.as_ptr(), use_avx2(cpu));
+    }
+    r
+}
+
+fn p256_point_mul_impl(
+    p_scalar: &Scalar,
+    (p_x, p_y): &(Elem<R>, Elem<R>),
+    cpu: cpu::Features,
+) -> Point {
+    prefixed_extern! {
+        unsafe fn p256_point_mul(
+            r: *mut Limb,          // [3][COMMON_OPS.num_limbs]
+            p_scalar: *const Limb, // [COMMON_OPS.num_limbs]
+            p_x: *const Limb,      // [COMMON_OPS.num_limbs]
+            p_y: *const Limb,      // [COMMON_OPS.num_limbs]
+            use_avx2: c_int,
+        );
+    }
+
+    let mut r = Point::new_at_infinity();
+    unsafe {
+        p256_point_mul(
+            r.xyz.as_mut_ptr(),
+            p_scalar.limbs.as_ptr(),
+            p_x.limbs.as_ptr(),
+            p_y.limbs.as_ptr(),
+            use_avx2(cpu),
+        );
     }
     r
 }
@@ -322,13 +367,6 @@ prefixed_extern! {
         a: *const Limb, // [3][COMMON_OPS.num_limbs]
         b: *const Limb, // [3][COMMON_OPS.num_limbs]
     );
-    unsafe fn p256_point_mul(
-        r: *mut Limb,          // [3][COMMON_OPS.num_limbs]
-        p_scalar: *const Limb, // [COMMON_OPS.num_limbs]
-        p_x: *const Limb,      // [COMMON_OPS.num_limbs]
-        p_y: *const Limb,      // [COMMON_OPS.num_limbs]
-    );
-
     unsafe fn p256_scalar_mul_mont(
         r: *mut Limb,   // [COMMON_OPS.num_limbs]
         a: *const Limb, // [COMMON_OPS.num_limbs]

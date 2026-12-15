@@ -470,7 +470,6 @@ static SYMBOLS_TO_RENAME: &[(&str, &str)] = &[
 
 static SYMBOLS_TO_PREFIX: &[&str] = &[
     "adx_bmi2_available",
-    "avx2_available",
     "ChaCha20_ctr32",
     "ChaCha20_ctr32_avx2",
     "ChaCha20_ctr32_neon",

@@ -166,25 +166,6 @@ static BN_ULONG is_not_zero(BN_ULONG in) {
   }
 }
 
-static void ecp_nistz256_select_w5(P256_POINT *val, const P256_POINT in_t[16],
-                                   int index) {
-  if (avx2_available) {
-    ecp_nistz256_select_w5_avx2(val, in_t, index);
-  } else {
-    ecp_nistz256_select_w5_nohw(val, in_t, index);
-  }
-}
-
-static void ecp_nistz256_select_w7(P256_POINT_AFFINE *val,
-                                   const P256_POINT_AFFINE in_t[64],
-                                   int index) {
-  if (avx2_available) {
-    ecp_nistz256_select_w7_avx2(val, in_t, index);
-  } else {
-    ecp_nistz256_select_w7_nohw(val, in_t, index);
-  }
-}
-
        void ecp_nistz256_point_double(P256_POINT *r, const P256_POINT *a) {
   if (adx_bmi2_available) {
     ecp_nistz256_point_double_adx(r, a);
@@ -212,11 +193,43 @@ static void ecp_nistz256_select_w7(P256_POINT_AFFINE *val,
 }
 #endif  // OPENSSL_X86_64
 
+// `use_avx2` is nonzero iff the caller detected that AVX2 is available. It is
+// ignored except on x86_64.
+static void p256_select_w5(P256_POINT *val, const P256_POINT in_t[16],
+                           int index, int use_avx2) {
+#if defined(OPENSSL_X86_64)
+  if (use_avx2) {
+    ecp_nistz256_select_w5_avx2(val, in_t, index);
+  } else {
+    ecp_nistz256_select_w5_nohw(val, in_t, index);
+  }
+#else
+  (void)use_avx2;
+  ecp_nistz256_select_w5(val, in_t, index);
+#endif
+}
+
+static void p256_select_w7(P256_POINT_AFFINE *val,
+                           const P256_POINT_AFFINE in_t[64], int index,
+                           int use_avx2) {
+#if defined(OPENSSL_X86_64)
+  if (use_avx2) {
+    ecp_nistz256_select_w7_avx2(val, in_t, index);
+  } else {
+    ecp_nistz256_select_w7_nohw(val, in_t, index);
+  }
+#else
+  (void)use_avx2;
+  ecp_nistz256_select_w7(val, in_t, index);
+#endif
+}
+
 // r = p * p_scalar
 static void ecp_nistz256_windowed_mul(P256_POINT *r,
                                       const BN_ULONG p_scalar[P256_LIMBS],
                                       const BN_ULONG p_x[P256_LIMBS],
-                                      const BN_ULONG p_y[P256_LIMBS]) {
+                                      const BN_ULONG p_y[P256_LIMBS],
+                                      int use_avx2) {
   debug_assert_nonsecret(r != NULL);
   debug_assert_nonsecret(p_scalar != NULL);
   debug_assert_nonsecret(p_x != NULL);
@@ -263,7 +276,7 @@ static void ecp_nistz256_windowed_mul(P256_POINT *r,
   crypto_word_t wvalue = p_str[(index - 1) / 8];
   wvalue = (wvalue >> ((index - 1) % 8)) & kMask;
 
-  ecp_nistz256_select_w5(r, table, (int)(booth_recode_w5(wvalue) >> 1));
+  p256_select_w5(r, table, (int)(booth_recode_w5(wvalue) >> 1), use_avx2);
 
   while (index >= 5) {
     if (index != 255) {
@@ -274,7 +287,7 @@ static void ecp_nistz256_windowed_mul(P256_POINT *r,
 
       wvalue = booth_recode_w5(wvalue);
 
-      ecp_nistz256_select_w5(&h, table, (int)(wvalue >> 1));
+      p256_select_w5(&h, table, (int)(wvalue >> 1), use_avx2);
 
       ecp_nistz256_neg(tmp, h.Y);
       copy_conditional(h.Y, tmp, (wvalue & 1));
@@ -297,7 +310,7 @@ static void ecp_nistz256_windowed_mul(P256_POINT *r,
 
   wvalue = booth_recode_w5(wvalue);
 
-  ecp_nistz256_select_w5(&h, table, (int)(wvalue >> 1));
+  p256_select_w5(&h, table, (int)(wvalue >> 1), use_avx2);
 
   ecp_nistz256_neg(tmp, h.Y);
   copy_conditional(h.Y, tmp, wvalue & 1);
@@ -329,16 +342,17 @@ static crypto_word_t calc_wvalue(size_t *index, const uint8_t p_str[33]) {
 
 void p256_point_mul(Limb r[3][P256_LIMBS], const Limb p_scalar[P256_LIMBS],
                         const Limb p_x[P256_LIMBS],
-                        const Limb p_y[P256_LIMBS]) {
+                        const Limb p_y[P256_LIMBS], int use_avx2) {
   alignas(32) P256_POINT out;
-  ecp_nistz256_windowed_mul(&out, p_scalar, p_x, p_y);
+  ecp_nistz256_windowed_mul(&out, p_scalar, p_x, p_y, use_avx2);
 
   limbs_copy(r[0], out.X, P256_LIMBS);
   limbs_copy(r[1], out.Y, P256_LIMBS);
   limbs_copy(r[2], out.Z, P256_LIMBS);
 }
 
-void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
+void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS],
+                         int use_avx2) {
   P256_SCALAR_BYTES p_str;
   p256_scalar_bytes_from_limbs(p_str, scalar);
 
@@ -348,7 +362,8 @@ void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
 
   alignas(32) P256_POINT_AFFINE t;
   alignas(32) P256_POINT p;
-  ecp_nistz256_select_w7(&t, ecp_nistz256_precomputed[0], (int)(wvalue >> 1));
+  p256_select_w7(&t, ecp_nistz256_precomputed[0], (int)(wvalue >> 1),
+                 use_avx2);
   ecp_nistz256_neg(p.Z, t.Y);
   copy_conditional(t.Y, p.Z, wvalue & 1);
 
@@ -363,7 +378,8 @@ void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
   for (int i = 1; i < 37; i++) {
     wvalue = calc_wvalue(&index, p_str);
 
-    ecp_nistz256_select_w7(&t, ecp_nistz256_precomputed[i], (int)(wvalue >> 1));
+    p256_select_w7(&t, ecp_nistz256_precomputed[i], (int)(wvalue >> 1),
+                   use_avx2);
 
     alignas(32) BN_ULONG neg_Y[P256_LIMBS];
     ecp_nistz256_neg(neg_Y, t.Y);
