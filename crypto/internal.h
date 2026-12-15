@@ -45,6 +45,14 @@
 #define RING_NOINLINE
 #endif
 
+#if defined(__clang__) || defined(__GNUC__)
+#define RING_ALWAYS_INLINE inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define RING_ALWAYS_INLINE __forceinline
+#else
+#define RING_ALWAYS_INLINE inline
+#endif
+
 // Some C compilers require a useless cast when dealing with arrays for the
 // reason explained in
 // https://gustedt.wordpress.com/2011/02/12/const-and-arrays/
@@ -52,6 +60,14 @@
 #define RING_CORE_POINTLESS_ARRAY_CONST_CAST(cast)
 #else
 #define RING_CORE_POINTLESS_ARRAY_CONST_CAST(cast) cast
+#endif
+
+// MSVC (including clang-cl) only accepts the C99 `restrict` keyword in C11
+// mode (/std:c11), which isn't used, but accepts `__restrict` in every mode.
+#if defined(_MSC_VER)
+#define RING_CORE_RESTRICT __restrict
+#else
+#define RING_CORE_RESTRICT restrict
 #endif
 
 // `uint8_t` isn't guaranteed to be 'unsigned char' and only 'char' and
@@ -258,28 +274,22 @@ static inline void constant_time_conditional_memcpy(void *dst, const void *src,
 // to |dst| if |mask| is 0xff..ff and does nothing if |mask| is 0. The memory
 // ranges at |dst| and |src| must not overlap, as when calling |memcpy|.
 //
-// The length is in whole 32-byte blocks so that the gcc vectorized path below
-// never needs a separate loop for a partial block.
-static inline void constant_time_conditional_memxor_32(uint8_t (*dst)[32],
-                                                    const uint8_t (*src)[32],
-                                                    const size_t n_blocks,
-                                                    const crypto_word_t mask) {
-  const size_t n = n_blocks * 32;
-  debug_assert_nonsecret(!buffers_alias(dst, n, src, n));
-  aliasing_uint8_t *out = &dst[0][0];
-  const aliasing_uint8_t *in = &src[0][0];
-#if defined(__GNUC__) && !defined(__clang__)
-  // gcc 13.2.0 doesn't automatically vectorize this loop regardless of barrier
-  typedef aliasing_uint8_t v32u8 __attribute__((vector_size(32), aligned(1), may_alias));
-  v32u8 masks = ((aliasing_uint8_t)mask-(v32u8){}); // broadcast
-  for (size_t i = 0; i < n; i += 32) {
-    *(v32u8*)&out[i] ^= masks & *(v32u8 const*)&in[i];
+// The length is in whole 32-byte blocks, and |dst| and |src| are restricted,
+// so that both gcc and clang vectorize the fixed-length inner loop. It is
+// always inlined because clang fully unrolls the inner loop before deciding
+// whether to inline, and then considers the unrolled function too costly.
+static RING_ALWAYS_INLINE void constant_time_conditional_memxor_32(
+    uint8_t (*RING_CORE_RESTRICT dst)[32],
+    const uint8_t (*RING_CORE_RESTRICT src)[32],
+    const size_t n_blocks, const crypto_word_t mask) {
+  debug_assert_nonsecret(
+      !buffers_alias(dst, n_blocks * 32, src, n_blocks * 32));
+  const uint8_t m = (uint8_t)value_barrier_w(mask);
+  for (size_t i = 0; i < n_blocks; i++) {
+    for (size_t j = 0; j < 32; j++) {
+      dst[i][j] ^= m & src[i][j];
+    }
   }
-#else
-  for (size_t i = 0; i < n; i++) {
-    out[i] ^= value_barrier_w(mask) & in[i];
-  }
-#endif
 }
 
 #if defined(BORINGSSL_CONSTANT_TIME_VALIDATION)
