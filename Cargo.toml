@@ -163,8 +163,6 @@ cfg-if = { version = "1.0.0", default-features = false }
 # On wasm32-wasip3, this depends on a version of wasip3 that has a higher MSRV;
 # see https://github.com/rust-random/getrandom/pull/824.
 getrandom = { version = "0.4.3" }
-hybrid-array = { version = "0.4.16", default-features = false, features = ["extra-sizes"] }
-ml-kem = { version = "0.3.3", default-features = false, features = ["zeroize"] }
 zeroize = { version = "1.8.1", default-features = false }
 
 untrusted = { version = "0.9" }
@@ -172,6 +170,10 @@ ml-dsa = { version = "0.1.0", default-features = false, features = ["rand_core",
 rand_core = { version = "0.10.1", default-features = false }
 # Keep the MSRV at 1.85 while using the zeroize-enabled SLH-DSA implementation.
 slh-dsa = { version = "=0.2.0-rc.5", default-features = false, features = ["zeroize"], optional = true }
+
+[dev-dependencies]
+# Retained only as an independent test oracle for the internal ML-KEM code.
+ml-kem = { version = "0.3.3", default-features = false, features = ["zeroize"] }
 
 [target.'cfg(all(any(all(target_arch = "aarch64", target_endian = "little"), all(target_arch = "arm", target_endian = "little")), any(target_os = "android", target_os = "linux")))'.dependencies]
 libc = { version = "0.2.172", default-features = false }
