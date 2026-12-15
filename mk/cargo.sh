@@ -243,7 +243,9 @@ case $target in
     ;;
   wasm32-wasip2)
     use_clang=1
-    export CARGO_TARGET_WASM32_WASIP2_RUNNER=target/tools/linux-x86_64/wasmtime/wasmtime
+    # Rust 1.100 std imports `wasi:cli/exit@0.2.12#exit-with-code`, which
+    # wasmtime 28 only provides with `-S cli-exit-with-code`.
+    export CARGO_TARGET_WASM32_WASIP2_RUNNER="target/tools/linux-x86_64/wasmtime/wasmtime -S cli-exit-with-code"
     ;;
   *)
     ;;
