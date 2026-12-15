@@ -40,9 +40,6 @@ void ecp_nistz256_neg(BN_ULONG res[P256_LIMBS], const BN_ULONG a[P256_LIMBS]);
 void ecp_nistz256_mul_mont_nohw(BN_ULONG res[P256_LIMBS],
                                 const BN_ULONG a[P256_LIMBS],
                                 const BN_ULONG b[P256_LIMBS]);
-void ecp_nistz256_mul_mont_adx(BN_ULONG res[P256_LIMBS],
-                               const BN_ULONG a[P256_LIMBS],
-                               const BN_ULONG b[P256_LIMBS]);
 #else
 void ecp_nistz256_mul_mont(BN_ULONG res[P256_LIMBS],
                            const BN_ULONG a[P256_LIMBS],
@@ -53,8 +50,6 @@ void ecp_nistz256_mul_mont(BN_ULONG res[P256_LIMBS],
 #if defined(OPENSSL_X86_64)
 void ecp_nistz256_sqr_mont_nohw(BN_ULONG res[P256_LIMBS],
                                 const BN_ULONG a[P256_LIMBS]);
-void ecp_nistz256_sqr_mont_adx(BN_ULONG res[P256_LIMBS],
-                               const BN_ULONG a[P256_LIMBS]);
 #else
 void ecp_nistz256_sqr_mont(BN_ULONG res[P256_LIMBS],
                            const BN_ULONG a[P256_LIMBS]);
@@ -72,9 +67,6 @@ void ecp_nistz256_sqr_mont(BN_ULONG res[P256_LIMBS],
 void ecp_nistz256_ord_mul_mont_nohw(BN_ULONG res[P256_LIMBS],
                                     const BN_ULONG a[P256_LIMBS],
                                     const BN_ULONG b[P256_LIMBS]);
-void ecp_nistz256_ord_mul_mont_adx(BN_ULONG res[P256_LIMBS],
-                                   const BN_ULONG a[P256_LIMBS],
-                                   const BN_ULONG b[P256_LIMBS]);
 #else
 void ecp_nistz256_ord_mul_mont(BN_ULONG res[P256_LIMBS],
                                const BN_ULONG a[P256_LIMBS],
@@ -87,8 +79,6 @@ void ecp_nistz256_ord_mul_mont(BN_ULONG res[P256_LIMBS],
 #if defined(OPENSSL_X86_64)
 void ecp_nistz256_ord_sqr_mont_nohw(BN_ULONG res[P256_LIMBS],
                                     const BN_ULONG a[P256_LIMBS], BN_ULONG rep);
-void ecp_nistz256_ord_sqr_mont_adx(BN_ULONG res[P256_LIMBS],
-                                   const BN_ULONG a[P256_LIMBS], BN_ULONG rep);
 #else
 void ecp_nistz256_ord_sqr_mont(BN_ULONG res[P256_LIMBS],
                                const BN_ULONG a[P256_LIMBS], BN_ULONG rep);
@@ -137,7 +127,6 @@ void ecp_nistz256_select_w7(P256_POINT_AFFINE *val,
 // ecp_nistz256_point_double sets |r| to |a| doubled.
 #if defined(OPENSSL_X86_64)
 void ecp_nistz256_point_double_nohw(P256_POINT *r, const P256_POINT *a);
-void ecp_nistz256_point_double_adx(P256_POINT *r, const P256_POINT *a);
 #else
 void ecp_nistz256_point_double(P256_POINT *r, const P256_POINT *a);
 #endif
@@ -146,8 +135,6 @@ void ecp_nistz256_point_double(P256_POINT *r, const P256_POINT *a);
 #if defined(OPENSSL_X86_64)
 void ecp_nistz256_point_add_nohw(P256_POINT *r, const P256_POINT *a,
                                  const P256_POINT *b);
-void ecp_nistz256_point_add_adx(P256_POINT *r, const P256_POINT *a,
-                                const P256_POINT *b);
 #else
 void ecp_nistz256_point_add(P256_POINT *r, const P256_POINT *a,
                             const P256_POINT *b);
@@ -157,8 +144,6 @@ void ecp_nistz256_point_add(P256_POINT *r, const P256_POINT *a,
 // |r|. |a| and |b| must not represent the same point unless they are both
 // infinity.
 #if defined(OPENSSL_X86_64)
-void ecp_nistz256_point_add_affine_adx(P256_POINT *r, const P256_POINT *a,
-                                       const P256_POINT_AFFINE *b);
 void ecp_nistz256_point_add_affine_nohw(P256_POINT *r, const P256_POINT *a,
                                         const P256_POINT_AFFINE *b);
 #else

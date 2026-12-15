@@ -147,8 +147,6 @@ unsafe fn cpuid_all() -> CpuidSummary {
 }
 
 fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
-    use core::{mem::align_of, sync::atomic::AtomicU32};
-
     let CpuidSummary {
         is_intel,
         leaf1_ecx,
@@ -156,10 +154,6 @@ fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
         extended_features_ebx,
         xcr0,
     } = r;
-
-    // The `prefixed_extern!` uses below assume this
-    const _ATOMIC32_ALIGNMENT_EQUALS_U32_ALIGNMENT: () =
-        assert!(align_of::<AtomicU32>() == align_of::<u32>());
 
     fn set(out: &mut u32, shift: Shift) {
         let shifted = 1 << (shift as u32);
@@ -295,19 +289,6 @@ fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
     let bmi2_available = check(extended_features_ebx, 8) && believe_bmi_bits;
     if bmi2_available {
         set(&mut caps, Shift::Bmi2);
-    }
-
-    if adx_available && bmi2_available {
-        // Declared as `uint32_t` in the C code.
-        prefixed_extern! {
-            unsafe static adx_bmi2_available: AtomicU32;
-        }
-        // SAFETY: The C code only reads `adx_bmi2_available`, and its
-        // reads are synchronized through the `OnceNonZeroU32`
-        // Acquire/Release semantics as we ensure we have a
-        // `cpu::Features` instance before calling into the C code.
-        let flag = unsafe { &adx_bmi2_available };
-        flag.store(1, core::sync::atomic::Ordering::Relaxed);
     }
 
     caps

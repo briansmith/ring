@@ -372,11 +372,4 @@ static inline void *OPENSSL_memset(void *dst, int c, size_t n) {
 #endif
 }
 
-
-// Runtime CPU feature support
-
-#if defined(OPENSSL_X86_64)
-extern uint32_t adx_bmi2_available;
-#endif
-
 #endif  // OPENSSL_HEADER_CRYPTO_INTERNAL_H

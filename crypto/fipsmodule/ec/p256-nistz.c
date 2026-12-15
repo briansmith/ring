@@ -124,72 +124,41 @@ static BN_ULONG is_not_zero(BN_ULONG in) {
 }
 
 #if defined(OPENSSL_X86_64)
-// Dispatch between CPU variations. The "_adx" suffixed functions use MULX in
-// addition to ADCX/ADOX. MULX is part of BMI2, not ADX, so we must check both
-// capabilities.
        void ecp_nistz256_mul_mont(BN_ULONG res[P256_LIMBS],
                                   const BN_ULONG a[P256_LIMBS],
                                   const BN_ULONG b[P256_LIMBS]) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_mul_mont_adx(res, a, b);
-  } else {
-    ecp_nistz256_mul_mont_nohw(res, a, b);
-  }
+  ecp_nistz256_mul_mont_nohw(res, a, b);
 }
 
        void ecp_nistz256_sqr_mont(BN_ULONG res[P256_LIMBS],
                                   const BN_ULONG a[P256_LIMBS]) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_sqr_mont_adx(res, a);
-  } else {
-    ecp_nistz256_sqr_mont_nohw(res, a);
-  }
+  ecp_nistz256_sqr_mont_nohw(res, a);
 }
 
        void ecp_nistz256_ord_mul_mont(BN_ULONG res[P256_LIMBS],
                                       const BN_ULONG a[P256_LIMBS],
                                       const BN_ULONG b[P256_LIMBS]) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_ord_mul_mont_adx(res, a, b);
-  } else {
-    ecp_nistz256_ord_mul_mont_nohw(res, a, b);
-  }
+  ecp_nistz256_ord_mul_mont_nohw(res, a, b);
 }
 
        void ecp_nistz256_ord_sqr_mont(BN_ULONG res[P256_LIMBS],
                                       const BN_ULONG a[P256_LIMBS],
                                       BN_ULONG rep) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_ord_sqr_mont_adx(res, a, rep);
-  } else {
-    ecp_nistz256_ord_sqr_mont_nohw(res, a, rep);
-  }
+  ecp_nistz256_ord_sqr_mont_nohw(res, a, rep);
 }
 
        void ecp_nistz256_point_double(P256_POINT *r, const P256_POINT *a) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_point_double_adx(r, a);
-  } else {
-    ecp_nistz256_point_double_nohw(r, a);
-  }
+  ecp_nistz256_point_double_nohw(r, a);
 }
 
        void ecp_nistz256_point_add(P256_POINT *r, const P256_POINT *a,
                                    const P256_POINT *b) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_point_add_adx(r, a, b);
-  } else {
-    ecp_nistz256_point_add_nohw(r, a, b);
-  }
+  ecp_nistz256_point_add_nohw(r, a, b);
 }
 
        void ecp_nistz256_point_add_affine(P256_POINT *r, const P256_POINT *a,
                                           const P256_POINT_AFFINE *b) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_point_add_affine_adx(r, a, b);
-  } else {
-    ecp_nistz256_point_add_affine_nohw(r, a, b);
-  }
+  ecp_nistz256_point_add_affine_nohw(r, a, b);
 }
 #endif  // OPENSSL_X86_64
 

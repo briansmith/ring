@@ -42,7 +42,6 @@ const RING_SRCS: &[(&[&str], &str)] = &[
     (&[], "crypto/fipsmodule/ec/p256.c"),
     (&[], "crypto/limbs/limbs.c"),
 
-    (&[ARM, X86_64, X86], "crypto/crypto.c"),
 
     (&[X86], "crypto/fipsmodule/aes/asm/aesni-x86.pl"),
     (&[X86], "crypto/fipsmodule/aes/asm/ghash-x86.pl"),
@@ -469,7 +468,6 @@ static SYMBOLS_TO_RENAME: &[(&str, &str)] = &[
 ];
 
 static SYMBOLS_TO_PREFIX: &[&str] = &[
-    "adx_bmi2_available",
     "ChaCha20_ctr32",
     "ChaCha20_ctr32_avx2",
     "ChaCha20_ctr32_neon",
@@ -526,23 +524,16 @@ static SYMBOLS_TO_PREFIX: &[&str] = &[
     "chacha20_poly1305_seal",
     "chacha20_poly1305_seal_avx2",
     "chacha20_poly1305_seal_sse41",
-    "ecp_nistz256_mul_mont_adx",
     "ecp_nistz256_mul_mont_nohw",
-    "ecp_nistz256_ord_mul_mont_adx",
     "ecp_nistz256_ord_mul_mont_nohw",
-    "ecp_nistz256_ord_sqr_mont_adx",
     "ecp_nistz256_ord_sqr_mont_nohw",
-    "ecp_nistz256_point_add_adx",
     "ecp_nistz256_point_add_nohw",
-    "ecp_nistz256_point_add_affine_adx",
     "ecp_nistz256_point_add_affine_nohw",
-    "ecp_nistz256_point_double_adx",
     "ecp_nistz256_point_double_nohw",
     "ecp_nistz256_select_w5_avx2",
     "ecp_nistz256_select_w5_nohw",
     "ecp_nistz256_select_w7_avx2",
     "ecp_nistz256_select_w7_nohw",
-    "ecp_nistz256_sqr_mont_adx",
     "ecp_nistz256_sqr_mont_nohw",
     "fiat_curve25519_adx_mul",
     "fiat_curve25519_adx_square",
