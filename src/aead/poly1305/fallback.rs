@@ -200,6 +200,8 @@ impl State {
     }
 
     pub(super) fn finish(mut self) -> Tag {
+        // h1..h4 are 26-bit, but h0 may have excess bits. We need a fully-reduced
+        // value. First, carry the excess bits across each limb.
         let mut b = self.h0 >> 26;
         self.h0 &= _0x3ffffff;
         self.h1 += b;
@@ -214,8 +216,19 @@ impl State {
         self.h4 += b;
         b = self.h4 >> 26;
         self.h4 &= _0x3ffffff;
+
+        // This may carry beyond 130 bits. Reduce to clear the carry bit.
         self.h0 += b * _5;
 
+        // Reduction may have given h0 one more excess bit, so carry again.
+        b = self.h0 >> 26;
+        self.h0 &= _0x3ffffff;
+        self.h1 += b;
+        // h1 cannot overflow 26 bits here. For `b` to be non-zero, h1 must have
+        // overflowed in the first carry chain, leaving it less than 2^6.
+
+        // Each limb is 26-bit, but the overall value may be >= p. Compute
+        // g = h - p = h + 5 - 2^130.
         let mut g0 = self.h0 + _5;
         b = g0 >> 26;
         g0 &= _0x3ffffff;
@@ -230,6 +243,7 @@ impl State {
         g3 &= _0x3ffffff;
         let g4 = self.h4 + b - Wrapping(1 << 26);
 
+        // Select h or h - p as appropriate.
         b = (g4 >> 31) - Wrapping(1);
         let nb = !b;
         self.h0 = (self.h0 & nb) | (g0 & b);
