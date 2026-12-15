@@ -20,9 +20,63 @@ use crate::{
         limbs_from_hex,
         montgomery::{Encoding, ProductEncoding, Unencoded},
     },
+    cpu,
     limb::{LeakyLimb, Limb},
 };
 use core::marker::PhantomData;
+
+#[derive(Clone, Copy)]
+pub struct CpuFeatures {
+    #[cfg(target_arch = "x86_64")]
+    pub(super) adx_bmi2: Option<(cpu::intel::Adx, cpu::intel::Bmi2)>,
+    #[cfg(target_arch = "x86_64")]
+    pub(super) avx2: Option<cpu::intel::Avx2>,
+}
+
+impl From<cpu::Features> for CpuFeatures {
+    #[inline(always)]
+    fn from(cpu: cpu::Features) -> Self {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use cpu::GetFeature as _;
+            Self {
+                adx_bmi2: cpu.get_feature(),
+                avx2: cpu.get_feature(),
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            let _ = cpu;
+            Self {}
+        }
+    }
+}
+
+pub type Limbs = [Limb; NumLimbs::MAX];
+
+/// `f(a, b)`.
+pub type BinaryOp = fn(a: &Limbs, b: &Limbs, cpu: CpuFeatures) -> Limbs;
+
+/// `acc = f(acc, b)`.
+pub type BinaryOpAssign = fn(acc: &mut Limbs, b: &Limbs, cpu: CpuFeatures);
+
+/// `f(a)`.
+pub type UnaryOp = fn(a: &Limbs, cpu: CpuFeatures) -> Limbs;
+
+/// `acc = f(acc)`.
+pub type UnaryOpAssign = fn(acc: &mut Limbs, cpu: CpuFeatures);
+
+// Returns the first `N` limbs of `a`. Every caller has `N <= M`.
+#[inline(always)]
+pub fn prefix<const N: usize, const M: usize>(a: &[Limb; M]) -> &[Limb; N] {
+    a.first_chunk().unwrap_or_else(|| unreachable!())
+}
+
+// Returns the first `N` limbs of `a`. Every caller has `N <= M`.
+#[inline(always)]
+pub fn prefix_mut<const N: usize, const M: usize>(a: &mut [Limb; M]) -> &mut [Limb; N] {
+    a.first_chunk_mut().unwrap_or_else(|| unreachable!())
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum NumLimbs {
@@ -105,66 +159,55 @@ impl<M, E: Encoding> PublicElem<M, E> {
 
 #[inline]
 pub fn mul_mont<M, EA: Encoding, EB: Encoding>(
-    f: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
+    f: BinaryOp,
     a: &Elem<M, EA>,
     b: &Elem<M, EB>,
+    cpu: CpuFeatures,
 ) -> Elem<M, <(EA, EB) as ProductEncoding>::Output>
 where
     (EA, EB): ProductEncoding,
 {
-    binary_op(f, a, b)
+    binary_op(f, a, b, cpu)
 }
 
 // let r = f(a, b); return r;
 #[inline]
 pub fn binary_op<M, EA: Encoding, EB: Encoding, ER: Encoding>(
-    f: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
+    f: BinaryOp,
     a: &Elem<M, EA>,
     b: &Elem<M, EB>,
+    cpu: CpuFeatures,
 ) -> Elem<M, ER> {
-    let mut r = Elem::zero();
-    unsafe { f(r.limbs.as_mut_ptr(), a.limbs.as_ptr(), b.limbs.as_ptr()) }
-    r
+    Elem {
+        limbs: f(&a.limbs, &b.limbs, cpu),
+        m: PhantomData,
+        encoding: PhantomData,
+    }
 }
 
 // a := f(a, b);
 #[inline]
 pub fn binary_op_assign<M, EA: Encoding, EB: Encoding>(
-    f: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
-    ra: &mut Elem<M, EA>,
+    f: BinaryOpAssign,
+    acc: &mut Elem<M, EA>,
     b: &Elem<M, EB>,
+    cpu: CpuFeatures,
 ) {
-    let ra = ra.limbs.as_mut_ptr();
-    unsafe { f(ra, ra.cast_const(), b.limbs.as_ptr()) }
+    f(&mut acc.limbs, &b.limbs, cpu)
 }
 
 // let r = f(a); return r;
 #[inline]
-pub fn unary_op<M, E: Encoding>(
-    f: unsafe extern "C" fn(r: *mut Limb, a: *const Limb),
-    a: &Elem<M, E>,
-) -> Elem<M, E> {
-    let mut r = Elem::zero();
-    unsafe { f(r.limbs.as_mut_ptr(), a.limbs.as_ptr()) }
-    r
+pub fn unary_op<M, E: Encoding>(f: UnaryOp, a: &Elem<M, E>, cpu: CpuFeatures) -> Elem<M, E> {
+    Elem {
+        limbs: f(&a.limbs, cpu),
+        m: PhantomData,
+        encoding: PhantomData,
+    }
 }
 
 // a := f(a);
 #[inline]
-pub fn unary_op_assign<M, E: Encoding>(
-    f: unsafe extern "C" fn(r: *mut Limb, a: *const Limb),
-    ra: &mut Elem<M, E>,
-) {
-    let ra = ra.limbs.as_mut_ptr();
-    unsafe { f(ra, ra.cast_const()) }
-}
-
-// a := f(a, a);
-#[inline]
-pub fn unary_op_from_binary_op_assign<M, E: Encoding>(
-    f: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
-    rab: &mut Elem<M, E>,
-) {
-    let rab = rab.limbs.as_mut_ptr();
-    unsafe { f(rab, rab.cast_const(), rab.cast_const()) }
+pub fn unary_op_assign<M, E: Encoding>(f: UnaryOpAssign, acc: &mut Elem<M, E>, cpu: CpuFeatures) {
+    f(&mut acc.limbs, cpu)
 }

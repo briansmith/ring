@@ -47,7 +47,7 @@ pub(super) mod featureflags {
             // SAFETY: `cpuid_all` assumes CPUID is available and that it is
             // compatible with Intel.
             let cpuid_results = unsafe { cpuid_all() };
-            let detected = cpuid_to_caps_and_set_c_flags(cpuid_results);
+            let detected = cpuid_to_caps(cpuid_results);
             let merged = CAPS_STATIC | detected;
             Shift::INITIALIZED_MASK | merged
         });
@@ -146,9 +146,7 @@ unsafe fn cpuid_all() -> CpuidSummary {
     }
 }
 
-fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
-    use core::{mem::align_of, sync::atomic::AtomicU32};
-
+fn cpuid_to_caps(r: CpuidSummary) -> u32 {
     let CpuidSummary {
         is_intel,
         leaf1_ecx,
@@ -156,10 +154,6 @@ fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
         extended_features_ebx,
         xcr0,
     } = r;
-
-    // The `prefixed_extern!` uses below assume this
-    const _ATOMIC32_ALIGNMENT_EQUALS_U32_ALIGNMENT: () =
-        assert!(align_of::<AtomicU32>() == align_of::<u32>());
 
     fn set(out: &mut u32, shift: Shift) {
         let shifted = 1 << (shift as u32);
@@ -214,17 +208,6 @@ fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
     // "14.7.1 Detection of Intel AVX2 Hardware support"
     if avx_available && check(extended_features_ebx, 5) {
         set(&mut caps, Shift::Avx2);
-
-        // Declared as `uint32_t` in the C code.
-        prefixed_extern! {
-            unsafe static avx2_available: AtomicU32;
-        }
-        // SAFETY: The C code only reads `avx2_available`, and its reads are
-        // synchronized through the `OnceNonZeroU32` Acquire/Release
-        // semantics as we ensure we have a `cpu::Features` instance before
-        // calling into the C code.
-        let flag = unsafe { &avx2_available };
-        flag.store(1, core::sync::atomic::Ordering::Relaxed);
     }
 
     // Intel: "12.13.4 Checking for Intel AES-NI Support"
@@ -306,19 +289,6 @@ fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
     let bmi2_available = check(extended_features_ebx, 8) && believe_bmi_bits;
     if bmi2_available {
         set(&mut caps, Shift::Bmi2);
-    }
-
-    if adx_available && bmi2_available {
-        // Declared as `uint32_t` in the C code.
-        prefixed_extern! {
-            unsafe static adx_bmi2_available: AtomicU32;
-        }
-        // SAFETY: The C code only reads `adx_bmi2_available`, and its
-        // reads are synchronized through the `OnceNonZeroU32`
-        // Acquire/Release semantics as we ensure we have a
-        // `cpu::Features` instance before calling into the C code.
-        let flag = unsafe { &adx_bmi2_available };
-        flag.store(1, core::sync::atomic::Ordering::Relaxed);
     }
 
     caps

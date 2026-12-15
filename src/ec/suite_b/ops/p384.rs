@@ -14,7 +14,7 @@
 
 use super::{
     PublicModulus,
-    elem::{binary_op, binary_op_assign},
+    elem::{CpuFeatures, binary_op, binary_op_assign, prefix, prefix_mut},
     elem_sqr_rep, *,
 };
 
@@ -43,7 +43,9 @@ pub static COMMON_OPS: CommonOps = CommonOps {
     ),
 
     elem_mul_mont: p384_elem_mul_mont,
+    elem_mul_mont_assign: p384_elem_mul_mont_assign,
     elem_sqr_mont: p384_elem_sqr_mont,
+    elem_sqr_mont_assign: p384_elem_sqr_mont_assign,
 };
 
 pub(super) static GENERATOR: (PublicElem<R>, PublicElem<R>) = (
@@ -59,7 +61,7 @@ pub static PRIVATE_KEY_OPS: PrivateKeyOps = PrivateKeyOps {
     common: &COMMON_OPS,
     elem_inv_squared: p384_elem_inv_squared,
     point_mul_base_impl: p384_point_mul_base_impl,
-    point_mul_impl: p384_point_mul,
+    point_mul_impl: p384_point_mul_impl,
     point_add_jacobian_impl: p384_point_add,
 };
 
@@ -135,10 +137,27 @@ fn p384_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
     acc
 }
 
-fn p384_point_mul_base_impl(a: &Scalar, cpu: cpu::Features) -> Point {
+fn p384_point_mul_base_impl(a: &Scalar, cpu: CpuFeatures) -> Point {
     // XXX: Not efficient. TODO: Precompute multiples of the generator.
     let generator = (Elem::from(&GENERATOR.0), Elem::from(&GENERATOR.1));
-    PRIVATE_KEY_OPS.point_mul(a, &generator, cpu)
+    p384_point_mul_impl(a, &generator, cpu)
+}
+
+fn p384_point_mul_impl(
+    p_scalar: &Scalar,
+    (p_x, p_y): &(Elem<R>, Elem<R>),
+    _cpu: CpuFeatures,
+) -> Point {
+    let mut r = Point::new_at_infinity();
+    unsafe {
+        ffi::p384_point_mul(
+            prefix_mut(&mut r.xyz),
+            prefix(&p_scalar.limbs),
+            prefix(&p_x.limbs),
+            prefix(&p_y.limbs),
+        );
+    }
+    r
 }
 
 pub static PUBLIC_KEY_OPS: PublicKeyOps = PublicKeyOps {
@@ -184,8 +203,8 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
     //      581a0db248b0a77aecec196accc52971
 
     #[inline]
-    fn mul(a: &Scalar<R>, b: &Scalar<R>, _cpu: cpu::Features) -> Scalar<R> {
-        binary_op(p384_scalar_mul_mont, a, b)
+    fn mul(a: &Scalar<R>, b: &Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
+        binary_op(p384_scalar_mul_mont, a, b, cpu.into())
     }
 
     #[inline]
@@ -215,7 +234,7 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
     #[inline]
     fn sqr_mul_acc<const REP: LeakyWord>(acc: &mut Scalar<R>, b: &Scalar<R>, cpu: cpu::Features) {
         sqr_rep_acc::<REP>(acc, cpu);
-        binary_op_assign(p384_scalar_mul_mont, acc, b)
+        binary_op_assign(p384_scalar_mul_mont_assign, acc, b, cpu.into())
     }
 
     let b_1 = &a;
@@ -285,46 +304,87 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
 }
 
 // Returns `a` squared `rep` times.
-fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, _cpu: cpu::Features) -> Scalar<R> {
-    let mut r = binary_op(p384_scalar_mul_mont, a, a);
+fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, cpu: cpu::Features) -> Scalar<R> {
+    let cpu = cpu.into();
+    let mut r = binary_op(p384_scalar_mul_mont, a, a, cpu);
     for _ in 1..rep.get() {
-        unary_op_from_binary_op_assign(p384_scalar_mul_mont, &mut r);
+        unary_op_assign(p384_scalar_sqr_mont_assign, &mut r, cpu);
     }
     r
 }
 
-unsafe extern "C" fn p384_elem_sqr_mont(
-    r: *mut Limb,   // [COMMON_OPS.num_limbs]
-    a: *const Limb, // [COMMON_OPS.num_limbs]
-) {
-    // XXX: Inefficient. TODO: Make a dedicated squaring routine.
-    unsafe {
-        p384_elem_mul_mont(r, a, a);
-    }
+// The P-384 C code doesn't use any CPU features.
+
+fn p384_elem_mul_mont(a: &elem::Limbs, b: &elem::Limbs, _cpu: CpuFeatures) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    unsafe { ffi::p384_elem_mul_mont(prefix_mut(&mut r), prefix(a), prefix(b)) }
+    r
 }
 
-prefixed_extern! {
-    unsafe fn p384_elem_mul_mont(
-        r: *mut Limb,   // [COMMON_OPS.num_limbs]
-        a: *const Limb, // [COMMON_OPS.num_limbs]
-        b: *const Limb, // [COMMON_OPS.num_limbs]
-    );
+fn p384_elem_mul_mont_assign(acc: &mut elem::Limbs, b: &elem::Limbs, _cpu: CpuFeatures) {
+    let acc: *mut [Limb; NUM_LIMBS] = prefix_mut(acc);
+    unsafe { ffi::p384_elem_mul_mont(acc, acc.cast_const(), prefix(b)) }
+}
 
-    unsafe fn p384_point_add(
-        r: *mut Limb,   // [3][COMMON_OPS.num_limbs]
-        a: *const Limb, // [3][COMMON_OPS.num_limbs]
-        b: *const Limb, // [3][COMMON_OPS.num_limbs]
-    );
-    unsafe fn p384_point_mul(
-        r: *mut Limb,          // [3][COMMON_OPS.num_limbs]
-        p_scalar: *const Limb, // [COMMON_OPS.num_limbs]
-        p_x: *const Limb,      // [COMMON_OPS.num_limbs]
-        p_y: *const Limb,      // [COMMON_OPS.num_limbs]
-    );
+// XXX: Inefficient. TODO: Make a dedicated squaring routine.
+fn p384_elem_sqr_mont(a: &elem::Limbs, cpu: CpuFeatures) -> elem::Limbs {
+    p384_elem_mul_mont(a, a, cpu)
+}
 
-    unsafe fn p384_scalar_mul_mont(
-        r: *mut Limb,   // [COMMON_OPS.num_limbs]
-        a: *const Limb, // [COMMON_OPS.num_limbs]
-        b: *const Limb, // [COMMON_OPS.num_limbs]
-    );
+fn p384_elem_sqr_mont_assign(acc: &mut elem::Limbs, _cpu: CpuFeatures) {
+    let acc: *mut [Limb; NUM_LIMBS] = prefix_mut(acc);
+    unsafe { ffi::p384_elem_mul_mont(acc, acc.cast_const(), acc.cast_const()) }
+}
+
+fn p384_point_add(a: &Point, b: &Point, _cpu: CpuFeatures) -> Point {
+    let mut r = Point::new_at_infinity();
+    unsafe { ffi::p384_point_add(prefix_mut(&mut r.xyz), prefix(&a.xyz), prefix(&b.xyz)) }
+    r
+}
+
+fn p384_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs, _cpu: CpuFeatures) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    unsafe { ffi::p384_scalar_mul_mont(prefix_mut(&mut r), prefix(a), prefix(b)) }
+    r
+}
+
+fn p384_scalar_mul_mont_assign(acc: &mut elem::Limbs, b: &elem::Limbs, _cpu: CpuFeatures) {
+    let acc: *mut [Limb; NUM_LIMBS] = prefix_mut(acc);
+    unsafe { ffi::p384_scalar_mul_mont(acc, acc.cast_const(), prefix(b)) }
+}
+
+fn p384_scalar_sqr_mont_assign(acc: &mut elem::Limbs, _cpu: CpuFeatures) {
+    let acc: *mut [Limb; NUM_LIMBS] = prefix_mut(acc);
+    unsafe { ffi::p384_scalar_mul_mont(acc, acc.cast_const(), acc.cast_const()) }
+}
+
+mod ffi {
+    use super::{Limb, NUM_LIMBS};
+
+    prefixed_extern! {
+        pub(super) unsafe fn p384_elem_mul_mont(
+            r: *mut [Limb; NUM_LIMBS],
+            a: *const [Limb; NUM_LIMBS],
+            b: *const [Limb; NUM_LIMBS],
+        );
+
+        pub(super) unsafe fn p384_point_add(
+            r: *mut [Limb; 3 * NUM_LIMBS],
+            a: *const [Limb; 3 * NUM_LIMBS],
+            b: *const [Limb; 3 * NUM_LIMBS],
+        );
+
+        pub(super) unsafe fn p384_point_mul(
+            r: *mut [Limb; 3 * NUM_LIMBS],
+            p_scalar: *const [Limb; NUM_LIMBS],
+            p_x: *const [Limb; NUM_LIMBS],
+            p_y: *const [Limb; NUM_LIMBS],
+        );
+
+        pub(super) unsafe fn p384_scalar_mul_mont(
+            r: *mut [Limb; NUM_LIMBS],
+            a: *const [Limb; NUM_LIMBS],
+            b: *const [Limb; NUM_LIMBS],
+        );
+    }
 }
