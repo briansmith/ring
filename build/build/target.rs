@@ -32,6 +32,7 @@ pub const HURD: &str = "hurd";
 pub const ILLUMOS: &str = "illumos";
 pub const LINUX: &str = "linux";
 pub const NETBSD: &str = "netbsd";
+pub const NONE: &str = "none";
 pub const NTO: &str = "nto";
 pub const OPENBSD: &str = "openbsd";
 pub const REDOX: &str = "redox";
