@@ -24,7 +24,7 @@ use ring::{error, rand};
 use wasm_bindgen_test::{wasm_bindgen_test as test, wasm_bindgen_test_configure};
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-wasm_bindgen_test_configure!(run_in_browser);
+wasm_bindgen_test_configure!(run_in_dedicated_worker);
 
 // This logic is loosely based on BoringSSL's `TEST(ConstantTimeTest, MemCmp)`.
 #[allow(deprecated)]
