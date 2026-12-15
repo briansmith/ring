@@ -42,7 +42,6 @@ const RING_SRCS: &[(&[&str], &str)] = &[
     (&[], "crypto/fipsmodule/ec/p256.c"),
     (&[], "crypto/limbs/limbs.c"),
 
-    (&[ARM, X86_64, X86], "crypto/crypto.c"),
 
     (&[X86], "crypto/fipsmodule/aes/asm/aesni-x86.pl"),
     (&[X86], "crypto/fipsmodule/aes/asm/ghash-x86.pl"),
@@ -469,8 +468,6 @@ static SYMBOLS_TO_RENAME: &[(&str, &str)] = &[
 ];
 
 static SYMBOLS_TO_PREFIX: &[&str] = &[
-    "adx_bmi2_available",
-    "avx2_available",
     "ChaCha20_ctr32",
     "ChaCha20_ctr32_avx2",
     "ChaCha20_ctr32_neon",

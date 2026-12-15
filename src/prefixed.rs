@@ -27,7 +27,9 @@ macro_rules! prefixed_extern {
     {
         $(
             $( #[$meta:meta] )*
-            $vis:vis unsafe fn $name:ident ( $( $arg_pat:ident : $arg_ty:ty ),* $(,)? )
+            $vis:vis unsafe fn $name:ident (
+                $( $( #[$arg_meta:meta] )* $arg_pat:ident : $arg_ty:ty ),* $(,)?
+            )
             $( -> $ret_ty:ty )?;
         )+
     } => {
@@ -35,7 +37,7 @@ macro_rules! prefixed_extern {
             $(
                 $( #[$meta] )*
                 #[link_name = concat!(prefix!(), stringify!($name))]
-                $vis unsafe fn $name ( $( $arg_pat : $arg_ty ),* ) $( -> $ret_ty )?;
+                $vis unsafe fn $name ( $( $( #[$arg_meta] )* $arg_pat : $arg_ty ),* ) $( -> $ret_ty )?;
             )+
         }
     };

@@ -22,7 +22,7 @@ use crate::{
 };
 use core::{marker::PhantomData, num::NonZero};
 
-use elem::{mul_mont, unary_op, unary_op_assign};
+use elem::{CpuFeatures, mul_mont, unary_op, unary_op_assign};
 
 /// A field element, i.e. an element of ℤ/qℤ for the curve's field modulus
 /// *q*.
@@ -165,8 +165,8 @@ impl CommonOps {
     }
 
     #[inline]
-    fn elem_mul(&self, a: &mut Elem<R>, b: &Elem<R>, _cpu: cpu::Features) {
-        elem::binary_op_assign(self.elem_mul_mont_assign, a, b)
+    fn elem_mul(&self, a: &mut Elem<R>, b: &Elem<R>, cpu: cpu::Features) {
+        elem::binary_op_assign(self.elem_mul_mont_assign, a, b, cpu.into())
     }
 
     #[inline]
@@ -174,22 +174,22 @@ impl CommonOps {
         &self,
         a: &Elem<EA>,
         b: &Elem<EB>,
-        _cpu: cpu::Features,
+        cpu: cpu::Features,
     ) -> Elem<<(EA, EB) as ProductEncoding>::Output>
     where
         (EA, EB): ProductEncoding,
     {
-        mul_mont(self.elem_mul_mont, a, b)
+        mul_mont(self.elem_mul_mont, a, b, cpu.into())
     }
 
     #[inline]
-    fn elem_square(&self, a: &mut Elem<R>, _cpu: cpu::Features) {
-        unary_op_assign(self.elem_sqr_mont_assign, a);
+    fn elem_square(&self, a: &mut Elem<R>, cpu: cpu::Features) {
+        unary_op_assign(self.elem_sqr_mont_assign, a, cpu.into());
     }
 
     #[inline]
-    fn elem_squared(&self, a: &Elem<R>, _cpu: cpu::Features) -> Elem<R> {
-        unary_op(self.elem_sqr_mont, a)
+    fn elem_squared(&self, a: &Elem<R>, cpu: cpu::Features) -> Elem<R> {
+        unary_op(self.elem_sqr_mont, a, cpu.into())
     }
 }
 
@@ -247,8 +247,8 @@ impl Modulus<Q> {
 }
 
 impl PrivateKeyOps {
-    pub(super) fn point_sum(&self, a: &Point, b: &Point, _cpu: cpu::Features) -> Point {
-        (self.point_add_jacobian_impl)(a, b)
+    pub(super) fn point_sum(&self, a: &Point, b: &Point, cpu: cpu::Features) -> Point {
+        (self.point_add_jacobian_impl)(a, b, cpu.into())
     }
 }
 
@@ -284,9 +284,9 @@ struct PublicModulus {
 pub struct PrivateKeyOps {
     pub common: &'static CommonOps,
     elem_inv_squared: fn(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R>,
-    point_mul_base_impl: fn(a: &Scalar, cpu: cpu::Features) -> Point,
-    point_mul_impl: fn(p_scalar: &Scalar, p_xy: &(Elem<R>, Elem<R>)) -> Point,
-    point_add_jacobian_impl: fn(a: &Point, b: &Point) -> Point,
+    point_mul_base_impl: fn(a: &Scalar, cpu: CpuFeatures) -> Point,
+    point_mul_impl: fn(p_scalar: &Scalar, p_xy: &(Elem<R>, Elem<R>), cpu: CpuFeatures) -> Point,
+    point_add_jacobian_impl: fn(a: &Point, b: &Point, cpu: CpuFeatures) -> Point,
 }
 
 impl PrivateKeyOps {
@@ -296,7 +296,7 @@ impl PrivateKeyOps {
 
     #[inline(always)]
     pub(super) fn point_mul_base(&self, a: &Scalar, cpu: cpu::Features) -> Point {
-        (self.point_mul_base_impl)(a, cpu)
+        (self.point_mul_base_impl)(a, cpu.into())
     }
 
     #[inline(always)]
@@ -304,9 +304,9 @@ impl PrivateKeyOps {
         &self,
         p_scalar: &Scalar,
         p_xy: &(Elem<R>, Elem<R>),
-        _cpu: cpu::Features,
+        cpu: cpu::Features,
     ) -> Point {
-        (self.point_mul_impl)(p_scalar, p_xy)
+        (self.point_mul_impl)(p_scalar, p_xy, cpu.into())
     }
 
     #[inline]
@@ -332,13 +332,18 @@ impl PublicKeyOps {
         q: &Modulus<Q>,
         input: &mut untrusted::Reader,
     ) -> Result<Elem<R>, error::Unspecified> {
-        let _cpu = cpu::features();
+        let cpu = cpu::features();
         let encoded_value = input.read_bytes(self.common.len())?;
         let parsed = parse_big_endian_fixed_consttime(q, encoded_value, AllowZero::Yes)?;
         let rr = Elem::from(&self.common.q.rr);
         // Montgomery encode (elem_to_mont).
         // TODO: do something about this.
-        Ok(elem::binary_op(self.common.elem_mul_mont, &parsed, &rr))
+        Ok(elem::binary_op(
+            self.common.elem_mul_mont,
+            &parsed,
+            &rr,
+            cpu.into(),
+        ))
     }
 }
 
@@ -371,12 +376,12 @@ impl ScalarOps {
         &self,
         a: &Scalar<EA>,
         b: &Scalar<EB>,
-        _cpu: cpu::Features,
+        cpu: cpu::Features,
     ) -> Scalar<<(EA, EB) as ProductEncoding>::Output>
     where
         (EA, EB): ProductEncoding,
     {
-        mul_mont(self.scalar_mul_mont, a, b)
+        mul_mont(self.scalar_mul_mont, a, b, cpu.into())
     }
 }
 
@@ -861,7 +866,7 @@ mod tests {
 
     fn scalar_square_test(
         ops: &ScalarOps,
-        sqr_rep: fn(a: &elem::Limbs, rep: LeakyWord) -> elem::Limbs,
+        sqr_rep: fn(a: &elem::Limbs, rep: LeakyWord, cpu: CpuFeatures) -> elem::Limbs,
         test_file: test::File,
     ) {
         let cpu = cpu::features();
@@ -874,7 +879,7 @@ mod tests {
             let expected_result = consume_scalar(n, test_case, "r");
 
             {
-                let actual_result = sqr_rep(&a.limbs, 1);
+                let actual_result = sqr_rep(&a.limbs, 1, cpu.into());
                 assert_limbs_are_equal(cops, &actual_result, &expected_result.limbs);
             }
 
@@ -948,9 +953,14 @@ mod tests {
 
     fn point_sum_mixed_test(
         ops: &PrivateKeyOps,
-        point_add_affine: fn(a: &Point, b: &[Limb; 2 * elem::NumLimbs::MAX]) -> Point,
+        point_add_affine: fn(
+            a: &Point,
+            b: &[Limb; 2 * elem::NumLimbs::MAX],
+            cpu: CpuFeatures,
+        ) -> Point,
         test_file: test::File,
     ) {
+        let cpu: CpuFeatures = cpu::features().into();
         test::run(test_file, |section, test_case| {
             assert_eq!(section, "");
 
@@ -958,7 +968,7 @@ mod tests {
             let b = consume_affine_point(ops, test_case, "b");
             let r_expected: TestPoint<R> = consume_point(ops, test_case, "r");
 
-            let r_actual = point_add_affine(&a, &b.xy);
+            let r_actual = point_add_affine(&a, &b.xy, cpu);
 
             assert_point_actual_equals_expected(ops, &r_actual, &r_expected);
 
@@ -983,7 +993,7 @@ mod tests {
                 a: *const [Limb; 3 * p384::NUM_LIMBS],
             );
         }
-        fn point_double(a: &Point) -> Point {
+        fn point_double(a: &Point, _cpu: CpuFeatures) -> Point {
             let mut r = Point::new_at_infinity();
             unsafe { p384_point_double(elem::prefix_mut(&mut r.xyz), elem::prefix(&a.xyz)) }
             r
@@ -997,16 +1007,17 @@ mod tests {
 
     fn point_double_test(
         ops: &PrivateKeyOps,
-        point_double: fn(a: &Point) -> Point,
+        point_double: fn(a: &Point, cpu: CpuFeatures) -> Point,
         test_file: test::File,
     ) {
+        let cpu: CpuFeatures = cpu::features().into();
         test::run(test_file, |section, test_case| {
             assert_eq!(section, "");
 
             let a = consume_jacobian_point(ops, test_case, "a");
             let r_expected: TestPoint<R> = consume_point(ops, test_case, "r");
 
-            let r_actual = point_double(&a);
+            let r_actual = point_double(&a, cpu);
 
             assert_point_actual_equals_expected(ops, &r_actual, &r_expected);
 
