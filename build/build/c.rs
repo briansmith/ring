@@ -143,13 +143,6 @@ fn configure_cc(
         let _ = c.flag(f);
     }
 
-    if APPLE_ABI.contains(&target.os.as_str()) {
-        // ``-gfull`` is required for Darwin's |-dead_strip|.
-        let _ = c.flag("-gfull");
-    } else if !compiler.is_like_msvc() {
-        let _ = c.flag("-g3");
-    };
-
     if !profile.is_debug {
         let _ = c.define("NDEBUG", None);
     }
