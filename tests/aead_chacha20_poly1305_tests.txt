@@ -482,3 +482,11 @@ TAG = 296a397d280d026fc3627f4718971be9
 
 # BoringSSL has additional tests here for truncated tags. *ring* doesn't
 # support tag truncation, so those tests were removed.
+
+# Regression test for https://crbug.com/590064899
+KEY = 0000000000000000000000000000000000000000000000000000000000000000
+NONCE = 000000000000000000000000
+IN = 03052a6a2cb1347e6872c8b9481459fd
+AD = ""
+CT = 9c02cdd479e00c04f0c85fc53b3951f0
+TAG = bdd219c0a08ded1aa836efcc8b770dc7
