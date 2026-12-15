@@ -618,9 +618,9 @@ static inline void table_select_4(ge_precomp_4 *t, const int pos,
 #endif
   OPENSSL_STATIC_ASSERT(sizeof(t_bytes) == sizeof(k25519Precomp[pos][0]), "");
   for (int i = 0; i < 8; i++) {
-    constant_time_conditional_memxor(t_bytes, k25519Precomp[pos][i],
-                                     sizeof(t_bytes),
-                                     constant_time_eq_w(babs, 1 + i));
+    constant_time_conditional_memxor_32(t_bytes, k25519Precomp[pos][i],
+                                        sizeof(t_bytes) / sizeof(t_bytes[0]),
+                                        constant_time_eq_w(babs, 1 + i));
   }
 
   OPENSSL_STATIC_ASSERT(sizeof(t_bytes) == sizeof(ge_precomp_4), "");
