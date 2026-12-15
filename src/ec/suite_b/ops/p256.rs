@@ -14,7 +14,7 @@
 
 use super::{
     PublicModulus,
-    elem::{binary_op, binary_op_assign},
+    elem::{binary_op, binary_op_assign, prefix, prefix_mut},
     elem_sqr_rep, *,
 };
 use cfg_if::cfg_if;
@@ -34,7 +34,9 @@ pub static COMMON_OPS: CommonOps = CommonOps {
     b: PublicElem::from_hex("dc30061d04874834e5a220abf7212ed6acf005cd78843090d89cdf6229c4bddf"),
 
     elem_mul_mont: p256_mul_mont,
+    elem_mul_mont_assign: p256_mul_mont_assign,
     elem_sqr_mont: p256_sqr_mont,
+    elem_sqr_mont_assign: p256_sqr_mont_assign,
 };
 
 #[cfg(test)]
@@ -47,7 +49,7 @@ pub static PRIVATE_KEY_OPS: PrivateKeyOps = PrivateKeyOps {
     common: &COMMON_OPS,
     elem_inv_squared: p256_elem_inv_squared,
     point_mul_base_impl: p256_point_mul_base_impl,
-    point_mul_impl: p256_point_mul,
+    point_mul_impl: p256_point_mul_impl,
     point_add_jacobian_impl: p256_point_add,
 };
 
@@ -115,14 +117,36 @@ fn p256_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
 fn p256_point_mul_base_impl(g_scalar: &Scalar, _cpu: cpu::Features) -> Point {
     prefixed_extern! {
         unsafe fn p256_point_mul_base(
-            r: *mut Limb,          // [3][COMMON_OPS.num_limbs]
-            g_scalar: *const Limb, // [COMMON_OPS.num_limbs]
+            r: *mut [Limb; 3 * NUM_LIMBS],
+            g_scalar: *const [Limb; NUM_LIMBS],
         );
     }
 
     let mut r = Point::new_at_infinity();
     unsafe {
-        p256_point_mul_base(r.xyz.as_mut_ptr(), g_scalar.limbs.as_ptr());
+        p256_point_mul_base(prefix_mut(&mut r.xyz), prefix(&g_scalar.limbs));
+    }
+    r
+}
+
+fn p256_point_mul_impl(p_scalar: &Scalar, (p_x, p_y): &(Elem<R>, Elem<R>)) -> Point {
+    prefixed_extern! {
+        unsafe fn p256_point_mul(
+            r: *mut [Limb; 3 * NUM_LIMBS],
+            p_scalar: *const [Limb; NUM_LIMBS],
+            p_x: *const [Limb; NUM_LIMBS],
+            p_y: *const [Limb; NUM_LIMBS],
+        );
+    }
+
+    let mut r = Point::new_at_infinity();
+    unsafe {
+        p256_point_mul(
+            prefix_mut(&mut r.xyz),
+            prefix(&p_scalar.limbs),
+            prefix(&p_x.limbs),
+            prefix(&p_y.limbs),
+        );
     }
     r
 }
@@ -154,16 +178,16 @@ fn point_mul_base_vartime(g_scalar: &Scalar, cpu: cpu::Features) -> Point {
                          target_arch = "x86_64"))] {
             prefixed_extern! {
                 unsafe fn p256_point_mul_base_vartime(
-                    r: *mut Limb,          // [3][COMMON_OPS.num_limbs]
-                    g_scalar: *const Limb, // [COMMON_OPS.num_limbs]
+                    r: *mut [Limb; 3 * NUM_LIMBS],
+                    g_scalar: *const [Limb; NUM_LIMBS],
                 );
             }
             let mut scaled_g = Point::new_at_infinity();
             let _ = cpu;
             unsafe {
                 p256_point_mul_base_vartime(
-                    scaled_g.xyz.as_mut_ptr(),
-                    g_scalar.limbs.as_ptr());
+                    prefix_mut(&mut scaled_g.xyz),
+                    prefix(&g_scalar.limbs));
             }
             scaled_g
         } else {
@@ -236,7 +260,7 @@ fn p256_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
     #[inline]
     fn sqr_mul_acc<const REP: LeakyWord>(acc: &mut Scalar<R>, b: &Scalar<R>, cpu: cpu::Features) {
         sqr_rep_acc::<REP>(acc, cpu);
-        binary_op_assign(p256_scalar_mul_mont, acc, b);
+        binary_op_assign(p256_scalar_mul_mont_assign, acc, b);
     }
 
     let b_1 = &a;
@@ -301,44 +325,114 @@ fn p256_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
 
 // Returns `a` squared `rep` times.
 fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, _cpu: cpu::Features) -> Scalar<R> {
-    let mut r = Scalar::zero();
-    unsafe { p256_scalar_sqr_rep_mont(r.limbs.as_mut_ptr(), a.limbs.as_ptr(), rep.get()) }
+    Scalar {
+        limbs: p256_scalar_sqr_rep_mont(&a.limbs, rep.get()),
+        m: PhantomData,
+        encoding: PhantomData,
+    }
+}
+
+mod ffi {
+    use super::{LeakyWord, Limb, NUM_LIMBS};
+
+    prefixed_extern! {
+        pub(super) unsafe fn p256_mul_mont(
+            r: *mut [Limb; NUM_LIMBS],
+            a: *const [Limb; NUM_LIMBS],
+            b: *const [Limb; NUM_LIMBS],
+        );
+        pub(super) unsafe fn p256_sqr_mont(
+            r: *mut [Limb; NUM_LIMBS],
+            a: *const [Limb; NUM_LIMBS],
+        );
+        pub(super) unsafe fn p256_point_add(
+            r: *mut [Limb; 3 * NUM_LIMBS],
+            a: *const [Limb; 3 * NUM_LIMBS],
+            b: *const [Limb; 3 * NUM_LIMBS],
+        );
+        pub(super) unsafe fn p256_scalar_mul_mont(
+            r: *mut [Limb; NUM_LIMBS],
+            a: *const [Limb; NUM_LIMBS],
+            b: *const [Limb; NUM_LIMBS],
+        );
+        pub(super) unsafe fn p256_scalar_sqr_rep_mont(
+            r: *mut [Limb; NUM_LIMBS],
+            a: *const [Limb; NUM_LIMBS],
+            rep: LeakyWord,
+        );
+    }
+
+    #[cfg(test)]
+    prefixed_extern! {
+        pub(super) unsafe fn p256_point_double(
+            r: *mut [Limb; 3 * NUM_LIMBS],
+            a: *const [Limb; 3 * NUM_LIMBS],
+        );
+        pub(super) unsafe fn p256_point_add_affine(
+            r: *mut [Limb; 3 * NUM_LIMBS],
+            a: *const [Limb; 3 * NUM_LIMBS],
+            b: *const [Limb; 2 * NUM_LIMBS],
+        );
+    }
+}
+
+fn p256_mul_mont(a: &elem::Limbs, b: &elem::Limbs) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    unsafe { ffi::p256_mul_mont(prefix_mut(&mut r), prefix(a), prefix(b)) };
     r
 }
 
-prefixed_extern! {
-    pub(super) unsafe fn p256_mul_mont(
-        r: *mut Limb,   // [COMMON_OPS.num_limbs]
-        a: *const Limb, // [COMMON_OPS.num_limbs]
-        b: *const Limb, // [COMMON_OPS.num_limbs]
-    );
-    pub(super) unsafe fn p256_sqr_mont(
-        r: *mut Limb,   // [COMMON_OPS.num_limbs]
-        a: *const Limb, // [COMMON_OPS.num_limbs]
-    );
+fn p256_mul_mont_assign(acc: &mut elem::Limbs, b: &elem::Limbs) {
+    let acc: *mut [Limb; NUM_LIMBS] = prefix_mut(acc);
+    unsafe { ffi::p256_mul_mont(acc, acc.cast_const(), prefix(b)) }
+}
 
-    unsafe fn p256_point_add(
-        r: *mut Limb,   // [3][COMMON_OPS.num_limbs]
-        a: *const Limb, // [3][COMMON_OPS.num_limbs]
-        b: *const Limb, // [3][COMMON_OPS.num_limbs]
-    );
-    unsafe fn p256_point_mul(
-        r: *mut Limb,          // [3][COMMON_OPS.num_limbs]
-        p_scalar: *const Limb, // [COMMON_OPS.num_limbs]
-        p_x: *const Limb,      // [COMMON_OPS.num_limbs]
-        p_y: *const Limb,      // [COMMON_OPS.num_limbs]
-    );
+fn p256_sqr_mont(a: &elem::Limbs) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    unsafe { ffi::p256_sqr_mont(prefix_mut(&mut r), prefix(a)) };
+    r
+}
 
-    unsafe fn p256_scalar_mul_mont(
-        r: *mut Limb,   // [COMMON_OPS.num_limbs]
-        a: *const Limb, // [COMMON_OPS.num_limbs]
-        b: *const Limb, // [COMMON_OPS.num_limbs]
-    );
-    unsafe fn p256_scalar_sqr_rep_mont(
-        r: *mut Limb,   // [COMMON_OPS.num_limbs]
-        a: *const Limb, // [COMMON_OPS.num_limbs]
-        rep: LeakyWord,
-    );
+fn p256_sqr_mont_assign(acc: &mut elem::Limbs) {
+    let acc: *mut [Limb; NUM_LIMBS] = prefix_mut(acc);
+    unsafe { ffi::p256_sqr_mont(acc, acc.cast_const()) }
+}
+
+fn p256_point_add(a: &Point, b: &Point) -> Point {
+    let mut r = Point::new_at_infinity();
+    unsafe { ffi::p256_point_add(prefix_mut(&mut r.xyz), prefix(&a.xyz), prefix(&b.xyz)) };
+    r
+}
+
+fn p256_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    unsafe { ffi::p256_scalar_mul_mont(prefix_mut(&mut r), prefix(a), prefix(b)) };
+    r
+}
+
+fn p256_scalar_mul_mont_assign(acc: &mut elem::Limbs, b: &elem::Limbs) {
+    let acc: *mut [Limb; NUM_LIMBS] = prefix_mut(acc);
+    unsafe { ffi::p256_scalar_mul_mont(acc, acc.cast_const(), prefix(b)) }
+}
+
+pub(super) fn p256_scalar_sqr_rep_mont(a: &elem::Limbs, rep: LeakyWord) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    unsafe { ffi::p256_scalar_sqr_rep_mont(prefix_mut(&mut r), prefix(a), rep) };
+    r
+}
+
+#[cfg(test)]
+pub(super) fn p256_point_double(a: &Point) -> Point {
+    let mut r = Point::new_at_infinity();
+    unsafe { ffi::p256_point_double(prefix_mut(&mut r.xyz), prefix(&a.xyz)) };
+    r
+}
+
+#[cfg(test)]
+pub(super) fn p256_point_add_affine(a: &Point, b: &[Limb; 2 * elem::NumLimbs::MAX]) -> Point {
+    let mut r = Point::new_at_infinity();
+    unsafe { ffi::p256_point_add_affine(prefix_mut(&mut r.xyz), prefix(&a.xyz), prefix(b)) };
+    r
 }
 
 #[cfg(test)]

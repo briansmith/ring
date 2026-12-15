@@ -22,7 +22,7 @@ use crate::{
 };
 use core::{marker::PhantomData, num::NonZero};
 
-use elem::{mul_mont, unary_op, unary_op_assign, unary_op_from_binary_op_assign};
+use elem::{mul_mont, unary_op, unary_op_assign};
 
 /// A field element, i.e. an element of ℤ/qℤ for the curve's field modulus
 /// *q*.
@@ -77,9 +77,10 @@ pub struct CommonOps {
     pub a: PublicElem<R>, // Must be -3 mod q
     pub b: PublicElem<R>,
 
-    // In all cases, `r`, `a`, and `b` may all alias each other.
-    elem_mul_mont: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
-    elem_sqr_mont: unsafe extern "C" fn(r: *mut Limb, a: *const Limb),
+    elem_mul_mont: elem::BinaryOp,
+    elem_mul_mont_assign: elem::BinaryOpAssign,
+    elem_sqr_mont: elem::UnaryOp,
+    elem_sqr_mont_assign: elem::UnaryOpAssign,
 }
 
 impl CommonOps {
@@ -165,7 +166,7 @@ impl CommonOps {
 
     #[inline]
     fn elem_mul(&self, a: &mut Elem<R>, b: &Elem<R>, _cpu: cpu::Features) {
-        elem::binary_op_assign(self.elem_mul_mont, a, b)
+        elem::binary_op_assign(self.elem_mul_mont_assign, a, b)
     }
 
     #[inline]
@@ -183,7 +184,7 @@ impl CommonOps {
 
     #[inline]
     fn elem_square(&self, a: &mut Elem<R>, _cpu: cpu::Features) {
-        unary_op_assign(self.elem_sqr_mont, a);
+        unary_op_assign(self.elem_sqr_mont_assign, a);
     }
 
     #[inline]
@@ -247,11 +248,7 @@ impl Modulus<Q> {
 
 impl PrivateKeyOps {
     pub(super) fn point_sum(&self, a: &Point, b: &Point, _cpu: cpu::Features) -> Point {
-        let mut r = Point::new_at_infinity();
-        unsafe {
-            (self.point_add_jacobian_impl)(r.xyz.as_mut_ptr(), a.xyz.as_ptr(), b.xyz.as_ptr())
-        }
-        r
+        (self.point_add_jacobian_impl)(a, b)
     }
 }
 
@@ -288,13 +285,8 @@ pub struct PrivateKeyOps {
     pub common: &'static CommonOps,
     elem_inv_squared: fn(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R>,
     point_mul_base_impl: fn(a: &Scalar, cpu: cpu::Features) -> Point,
-    point_mul_impl: unsafe extern "C" fn(
-        r: *mut Limb,          // [3][num_limbs]
-        p_scalar: *const Limb, // [num_limbs]
-        p_x: *const Limb,      // [num_limbs]
-        p_y: *const Limb,      // [num_limbs]
-    ),
-    point_add_jacobian_impl: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
+    point_mul_impl: fn(p_scalar: &Scalar, p_xy: &(Elem<R>, Elem<R>)) -> Point,
+    point_add_jacobian_impl: fn(a: &Point, b: &Point) -> Point,
 }
 
 impl PrivateKeyOps {
@@ -311,19 +303,10 @@ impl PrivateKeyOps {
     pub(super) fn point_mul(
         &self,
         p_scalar: &Scalar,
-        (p_x, p_y): &(Elem<R>, Elem<R>),
+        p_xy: &(Elem<R>, Elem<R>),
         _cpu: cpu::Features,
     ) -> Point {
-        let mut r = Point::new_at_infinity();
-        unsafe {
-            (self.point_mul_impl)(
-                r.xyz.as_mut_ptr(),
-                p_scalar.limbs.as_ptr(),
-                p_x.limbs.as_ptr(),
-                p_y.limbs.as_ptr(),
-            );
-        }
-        r
+        (self.point_mul_impl)(p_scalar, p_xy)
     }
 
     #[inline]
@@ -352,18 +335,10 @@ impl PublicKeyOps {
         let _cpu = cpu::features();
         let encoded_value = input.read_bytes(self.common.len())?;
         let parsed = parse_big_endian_fixed_consttime(q, encoded_value, AllowZero::Yes)?;
-        let mut r = Elem::zero();
         let rr = Elem::from(&self.common.q.rr);
         // Montgomery encode (elem_to_mont).
         // TODO: do something about this.
-        unsafe {
-            (self.common.elem_mul_mont)(
-                r.limbs.as_mut_ptr(),
-                parsed.limbs.as_ptr(),
-                rr.limbs.as_ptr(),
-            )
-        }
-        Ok(r)
+        Ok(elem::binary_op(self.common.elem_mul_mont, &parsed, &rr))
     }
 }
 
@@ -372,7 +347,7 @@ impl PublicKeyOps {
 pub struct ScalarOps {
     pub common: &'static CommonOps,
 
-    scalar_mul_mont: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
+    scalar_mul_mont: elem::BinaryOp,
 }
 
 impl ScalarOps {
@@ -874,12 +849,9 @@ mod tests {
 
     #[test]
     fn p256_scalar_square_test() {
-        prefixed_extern! {
-            unsafe fn p256_scalar_sqr_rep_mont(r: *mut Limb, a: *const Limb, rep: LeakyWord);
-        }
         scalar_square_test(
             &p256::SCALAR_OPS,
-            p256_scalar_sqr_rep_mont,
+            p256::p256_scalar_sqr_rep_mont,
             test_vector_file!("../ops/p256_scalar_square_tests.txt"),
         );
     }
@@ -889,7 +861,7 @@ mod tests {
 
     fn scalar_square_test(
         ops: &ScalarOps,
-        sqr_rep: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, rep: LeakyWord),
+        sqr_rep: fn(a: &elem::Limbs, rep: LeakyWord) -> elem::Limbs,
         test_file: test::File,
     ) {
         let cpu = cpu::features();
@@ -902,15 +874,8 @@ mod tests {
             let expected_result = consume_scalar(n, test_case, "r");
 
             {
-                let mut actual_result: Scalar<R> = Scalar {
-                    limbs: [0; elem::NumLimbs::MAX],
-                    m: PhantomData,
-                    encoding: PhantomData,
-                };
-                unsafe {
-                    sqr_rep(actual_result.limbs.as_mut_ptr(), a.limbs.as_ptr(), 1);
-                }
-                assert_limbs_are_equal(cops, &actual_result.limbs, &expected_result.limbs);
+                let actual_result = sqr_rep(&a.limbs, 1);
+                assert_limbs_are_equal(cops, &actual_result, &expected_result.limbs);
             }
 
             {
@@ -972,16 +937,9 @@ mod tests {
 
     #[test]
     fn p256_point_sum_mixed_test() {
-        prefixed_extern! {
-            unsafe fn p256_point_add_affine(
-                r: *mut Limb,   // [p256::COMMON_OPS.num_limbs*3]
-                a: *const Limb, // [p256::COMMON_OPS.num_limbs*3]
-                b: *const Limb, // [p256::COMMON_OPS.num_limbs*2]
-            );
-        }
         point_sum_mixed_test(
             &p256::PRIVATE_KEY_OPS,
-            p256_point_add_affine,
+            p256::p256_point_add_affine,
             test_vector_file!("../ops/p256_point_sum_mixed_tests.txt"),
         );
     }
@@ -990,11 +948,7 @@ mod tests {
 
     fn point_sum_mixed_test(
         ops: &PrivateKeyOps,
-        point_add_affine: unsafe extern "C" fn(
-            r: *mut Limb,   // [ops.num_limbs*3]
-            a: *const Limb, // [ops.num_limbs*3]
-            b: *const Limb, // [ops.num_limbs*2]
-        ),
+        point_add_affine: fn(a: &Point, b: &[Limb; 2 * elem::NumLimbs::MAX]) -> Point,
         test_file: test::File,
     ) {
         test::run(test_file, |section, test_case| {
@@ -1004,10 +958,7 @@ mod tests {
             let b = consume_affine_point(ops, test_case, "b");
             let r_expected: TestPoint<R> = consume_point(ops, test_case, "r");
 
-            let mut r_actual = Point::new_at_infinity();
-            unsafe {
-                point_add_affine(r_actual.xyz.as_mut_ptr(), a.xyz.as_ptr(), b.xy.as_ptr());
-            }
+            let r_actual = point_add_affine(&a, &b.xy);
 
             assert_point_actual_equals_expected(ops, &r_actual, &r_expected);
 
@@ -1017,15 +968,9 @@ mod tests {
 
     #[test]
     fn p256_point_double_test() {
-        prefixed_extern! {
-            unsafe fn p256_point_double(
-                r: *mut Limb,   // [p256::COMMON_OPS.num_limbs*3]
-                a: *const Limb, // [p256::COMMON_OPS.num_limbs*3]
-            );
-        }
         point_double_test(
             &p256::PRIVATE_KEY_OPS,
-            p256_point_double,
+            p256::p256_point_double,
             test_vector_file!("../ops/p256_point_double_tests.txt"),
         );
     }
@@ -1034,23 +979,25 @@ mod tests {
     fn p384_point_double_test() {
         prefixed_extern! {
             unsafe fn p384_point_double(
-                r: *mut Limb,   // [p384::COMMON_OPS.num_limbs*3]
-                a: *const Limb, // [p384::COMMON_OPS.num_limbs*3]
+                r: *mut [Limb; 3 * p384::NUM_LIMBS],
+                a: *const [Limb; 3 * p384::NUM_LIMBS],
             );
+        }
+        fn point_double(a: &Point) -> Point {
+            let mut r = Point::new_at_infinity();
+            unsafe { p384_point_double(elem::prefix_mut(&mut r.xyz), elem::prefix(&a.xyz)) }
+            r
         }
         point_double_test(
             &p384::PRIVATE_KEY_OPS,
-            p384_point_double,
+            point_double,
             test_vector_file!("../ops/p384_point_double_tests.txt"),
         );
     }
 
     fn point_double_test(
         ops: &PrivateKeyOps,
-        point_double: unsafe extern "C" fn(
-            r: *mut Limb,   // [ops.num_limbs*3]
-            a: *const Limb, // [ops.num_limbs*3]
-        ),
+        point_double: fn(a: &Point) -> Point,
         test_file: test::File,
     ) {
         test::run(test_file, |section, test_case| {
@@ -1059,10 +1006,7 @@ mod tests {
             let a = consume_jacobian_point(ops, test_case, "a");
             let r_expected: TestPoint<R> = consume_point(ops, test_case, "r");
 
-            let mut r_actual = Point::new_at_infinity();
-            unsafe {
-                point_double(r_actual.xyz.as_mut_ptr(), a.xyz.as_ptr());
-            }
+            let r_actual = point_double(&a);
 
             assert_point_actual_equals_expected(ops, &r_actual, &r_expected);
 
