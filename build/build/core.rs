@@ -104,7 +104,7 @@ pub const PREGENERATED: &str = "pregenerated";
 const ASM_TARGETS: &[AsmTarget] = &[
     AsmTarget {
         oss: &[
-            ANDROID, FREEBSD, FUCHSIA, ILLUMOS, LINUX, NETBSD, NTO, OPENBSD, REDOX,
+            ANDROID, FREEBSD, FUCHSIA, ILLUMOS, LINUX, NETBSD, NTO, OPENBSD, QNX, REDOX,
         ],
         arch: AARCH64,
         perlasm_format: "linux64",
@@ -122,7 +122,7 @@ const ASM_TARGETS: &[AsmTarget] = &[
     AsmTarget {
         oss: &[
             ANDROID, DRAGONFLY, FREEBSD, FUCHSIA, HAIKU, HURD, ILLUMOS, LINUX, NETBSD, NTO,
-            OPENBSD, REDOX, SOLARIS,
+            OPENBSD, QNX, REDOX, SOLARIS,
         ],
         arch: X86_64,
         perlasm_format: "elf",

@@ -145,6 +145,7 @@ impl SystemRandom {
     target_os = "vita",
     target_os = "windows",
     target_os = "nto",
+    target_os = "qnx",
     all(
         target_vendor = "apple",
         any(
