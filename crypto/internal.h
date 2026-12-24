@@ -270,24 +270,49 @@ static inline void constant_time_conditional_memcpy(void *dst, const void *src,
   }
 }
 
+#if !defined(__clang__) && !defined(__GNUC__)
+#include <string.h>
+#if defined(_MSC_VER)
+// Otherwise, at /O1, |OPENSSL_memcpy_unchecked| is a function call.
+#pragma intrinsic(memcpy)
+#endif
+#endif
+
+// OPENSSL_memcpy_unchecked is like |OPENSSL_memcpy| but without the check for
+// |n| being zero and without the bounds checks that |_FORTIFY_SOURCE| adds to
+// |memcpy|, which keep gcc from vectorizing loops that use it.
+static inline void *OPENSSL_memcpy_unchecked(void *dst, const void *src,
+                                             size_t n) {
+#if defined(__clang__) || defined(__GNUC__)
+  return __builtin_memcpy(dst, src, n);
+#else
+  return memcpy(dst, src, n);
+#endif
+}
+
 // constant_time_conditional_memxor_32 xors |n_blocks| 32-byte blocks from |src|
 // to |dst| if |mask| is 0xff..ff and does nothing if |mask| is 0. The memory
 // ranges at |dst| and |src| must not overlap, as when calling |memcpy|.
 //
-// The length is in whole 32-byte blocks, and |dst| and |src| are restricted,
-// so that both gcc and clang vectorize the fixed-length inner loop. It is
-// always inlined because clang fully unrolls the inner loop before deciding
-// whether to inline, and then considers the unrolled function too costly.
+// The length is in whole 32-byte blocks, and |dst| and |src| are `restrict`,
+// and the loop works a word at a time so that GCC and Clang optimize the
+// fixed-length inner loop, even at `-Os`, `-O1` and `-Oz`.
+// `RING_ALWAYS_INLINE` matters at least for clang.
 static RING_ALWAYS_INLINE void constant_time_conditional_memxor_32(
     uint8_t (*RING_CORE_RESTRICT dst)[32],
     const uint8_t (*RING_CORE_RESTRICT src)[32],
     const size_t n_blocks, const crypto_word_t mask) {
   debug_assert_nonsecret(
       !buffers_alias(dst, n_blocks * 32, src, n_blocks * 32));
-  const uint8_t m = (uint8_t)value_barrier_w(mask);
+  OPENSSL_STATIC_ASSERT(32 % sizeof(crypto_word_t) == 0, "");
+  const crypto_word_t m = value_barrier_w(mask);
   for (size_t i = 0; i < n_blocks; i++) {
-    for (size_t j = 0; j < 32; j++) {
-      dst[i][j] ^= m & src[i][j];
+    for (size_t j = 0; j < 32; j += sizeof(crypto_word_t)) {
+      crypto_word_t d, s;
+      OPENSSL_memcpy_unchecked(&d, &dst[i][j], sizeof(d));
+      OPENSSL_memcpy_unchecked(&s, &src[i][j], sizeof(s));
+      d ^= m & s;
+      OPENSSL_memcpy_unchecked(&dst[i][j], &d, sizeof(d));
     }
   }
 }
