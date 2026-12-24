@@ -70,11 +70,11 @@ static crypto_word_t test_values_w[] = {
     0xffffffff - 1,
     0xffffffff,
 #endif
-    SIZE_MAX / 2 - 1,
-    SIZE_MAX / 2,
-    SIZE_MAX / 2 + 1,
-    SIZE_MAX - 1,
-    SIZE_MAX
+    CONSTTIME_TRUE_W / 2 - 1,
+    CONSTTIME_TRUE_W / 2,
+    CONSTTIME_TRUE_W / 2 + 1,
+    CONSTTIME_TRUE_W - 1,
+    CONSTTIME_TRUE_W
 };
 
 int bssl_constant_time_test_main(void) {

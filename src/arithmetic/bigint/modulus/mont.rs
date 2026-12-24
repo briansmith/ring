@@ -141,6 +141,11 @@ impl ValidatedInput<'_> {
         out.with_unfilled_buf_checked(|out| {
             // We can't compute `n0` until after we've written `value`.
             out.unfilled().write_repeat(limb::ZERO, N0::LIMBS_USED)?;
+            // `num_limbs <= MAX_LIMBS`, so this is lossless even when `Limb` is
+            // narrower than `usize`.
+            const {
+                assert!(limb::usize_from_limb(limb::limb_from_usize(MAX_LIMBS)) == MAX_LIMBS);
+            }
             out.unfilled().write(limb::limb_from_usize(num_limbs))?;
             limb::limbs_from_be_bytes_padded(out.unfilled(), self.input(), num_limbs)?;
             let (n0, rest) = out
