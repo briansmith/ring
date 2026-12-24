@@ -20,6 +20,7 @@ use crate::{
         limbs_from_hex,
         montgomery::{Encoding, ProductEncoding, Unencoded},
     },
+    cpu,
     limb::{LeakyLimb, Limb},
 };
 use core::marker::PhantomData;
@@ -27,10 +28,10 @@ use core::marker::PhantomData;
 pub type Limbs = [Limb; NumLimbs::MAX];
 
 /// `f(a, b)`.
-pub type BinaryOp = fn(a: &Limbs, b: &Limbs) -> Limbs;
+pub type BinaryOp = fn(a: &Limbs, b: &Limbs, cpu: cpu::Features) -> Limbs;
 
 /// `f(a)`.
-pub type UnaryOp = fn(a: &Limbs) -> Limbs;
+pub type UnaryOp = fn(a: &Limbs, cpu: cpu::Features) -> Limbs;
 
 // Returns the first `N` limbs of `a`.
 #[inline(always)]
@@ -156,12 +157,13 @@ pub fn mul_mont<M, EA: Encoding, EB: Encoding>(
     f: BinaryOp,
     a: &Elem<M, EA>,
     b: &Elem<M, EB>,
+    cpu: cpu::Features,
 ) -> Elem<M, <(EA, EB) as ProductEncoding>::Output>
 where
     (EA, EB): ProductEncoding,
 {
     Elem {
-        limbs: f(&a.limbs, &b.limbs),
+        limbs: f(&a.limbs, &b.limbs, cpu),
         m: PhantomData,
         encoding: PhantomData,
     }

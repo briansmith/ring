@@ -49,7 +49,6 @@ include = [
     "crypto/chacha/asm/chacha-x86_64.pl",
     "crypto/constant_time_test.c",
     "crypto/cpu_intel.c",
-    "crypto/crypto.c",
     "crypto/curve25519/asm/x25519-asm-arm.S",
     "crypto/curve25519/curve25519.c",
     "crypto/curve25519/curve25519_64_adx.c",

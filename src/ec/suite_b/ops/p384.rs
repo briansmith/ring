@@ -125,13 +125,17 @@ fn p384_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
     q.elem_squared(&q.elem_squared(&acc))
 }
 
-fn p384_point_mul_base_impl(a: &Scalar, _cpu: cpu::Features) -> Point {
+fn p384_point_mul_base_impl(a: &Scalar, cpu: cpu::Features) -> Point {
     // XXX: Not efficient. TODO: Precompute multiples of the generator.
     let generator = (Elem::from(&GENERATOR.0), Elem::from(&GENERATOR.1));
-    p384_point_mul_impl(a, &generator)
+    p384_point_mul_impl(a, &generator, cpu)
 }
 
-fn p384_point_mul_impl(p_scalar: &Scalar, (p_x, p_y): &(Elem<R>, Elem<R>)) -> Point {
+fn p384_point_mul_impl(
+    p_scalar: &Scalar,
+    (p_x, p_y): &(Elem<R>, Elem<R>),
+    _cpu: cpu::Features,
+) -> Point {
     let p_xy = [prefix(&p_x.limbs), prefix(&p_y.limbs)];
     let mut r = Point::new_at_infinity();
     let _ = imp::point_mul(
@@ -185,8 +189,8 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
     //      581a0db248b0a77aecec196accc52971
 
     #[inline]
-    fn mul(a: &Scalar<R>, b: &Scalar<R>, _cpu: cpu::Features) -> Scalar<R> {
-        mul_mont(p384_scalar_mul_mont, a, b)
+    fn mul(a: &Scalar<R>, b: &Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
+        mul_mont(p384_scalar_mul_mont, a, b, cpu)
     }
 
     #[inline]
@@ -280,33 +284,33 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
 }
 
 // Returns `a` squared `rep` times.
-fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, _cpu: cpu::Features) -> Scalar<R> {
-    let mut r = mul_mont(p384_scalar_mul_mont, a, a);
+fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, cpu: cpu::Features) -> Scalar<R> {
+    let mut r = mul_mont(p384_scalar_mul_mont, a, a, cpu);
     for _ in 1..rep.get() {
-        r = mul_mont(p384_scalar_mul_mont, &r, &r);
+        r = mul_mont(p384_scalar_mul_mont, &r, &r, cpu);
     }
     r
 }
 
-fn p384_elem_mul_mont(a: &elem::Limbs, b: &elem::Limbs) -> elem::Limbs {
+fn p384_elem_mul_mont(a: &elem::Limbs, b: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
     let _ = imp::elem_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b));
     r
 }
 
-fn p384_elem_sqr_mont(a: &elem::Limbs) -> elem::Limbs {
+fn p384_elem_sqr_mont(a: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
     let _ = imp::elem_sqr_mont(prefix_mut(&mut r).into(), prefix(a));
     r
 }
 
-fn p384_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs) -> elem::Limbs {
+fn p384_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
     let _ = imp::scalar_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b));
     r
 }
 
-fn p384_point_add(a: &Point, b: &Point) -> Point {
+fn p384_point_add(a: &Point, b: &Point, _cpu: cpu::Features) -> Point {
     let mut r = Point::new_at_infinity();
     let _ = imp::point_add(
         prefix_chunks_mut(&mut r.xyz).into(),

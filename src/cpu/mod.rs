@@ -84,6 +84,15 @@ impl GetFeature<()> for features::Values {
     }
 }
 
+// For targets that have no feature for some purpose; the `Option` is then
+// zero-sized.
+impl GetFeature<core::convert::Infallible> for features::Values {
+    #[inline(always)]
+    fn get_feature(&self) -> Option<core::convert::Infallible> {
+        None
+    }
+}
+
 impl<A, B> GetFeature<(A, B)> for features::Values
 where
     features::Values: GetFeature<A>,

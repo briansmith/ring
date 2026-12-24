@@ -124,91 +124,82 @@ static BN_ULONG is_not_zero(BN_ULONG in) {
 }
 
 #if defined(OPENSSL_X86_64)
-// Dispatch between CPU variations. The "_adx" suffixed functions use MULX in
-// addition to ADCX/ADOX. MULX is part of BMI2, not ADX, so we must check both
-// capabilities.
-       void ecp_nistz256_mul_mont(BN_ULONG res[P256_LIMBS],
-                                  const BN_ULONG a[P256_LIMBS],
-                                  const BN_ULONG b[P256_LIMBS]) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_mul_mont_adx(res, a, b);
-  } else {
-    ecp_nistz256_mul_mont_nohw(res, a, b);
-  }
-}
-
-       void ecp_nistz256_sqr_mont(BN_ULONG res[P256_LIMBS],
-                                  const BN_ULONG a[P256_LIMBS]) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_sqr_mont_adx(res, a);
-  } else {
-    ecp_nistz256_sqr_mont_nohw(res, a);
-  }
-}
-
-       void ecp_nistz256_ord_mul_mont(BN_ULONG res[P256_LIMBS],
-                                      const BN_ULONG a[P256_LIMBS],
-                                      const BN_ULONG b[P256_LIMBS]) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_ord_mul_mont_adx(res, a, b);
-  } else {
-    ecp_nistz256_ord_mul_mont_nohw(res, a, b);
-  }
-}
-
-       void ecp_nistz256_ord_sqr_mont(BN_ULONG res[P256_LIMBS],
-                                      const BN_ULONG a[P256_LIMBS],
-                                      BN_ULONG rep) {
-  if (adx_bmi2_available) {
-    ecp_nistz256_ord_sqr_mont_adx(res, a, rep);
-  } else {
-    ecp_nistz256_ord_sqr_mont_nohw(res, a, rep);
-  }
-}
-
-static void ecp_nistz256_select_w5(P256_POINT *val, const P256_POINT in_t[16],
-                                   int index) {
-  if (avx2_available) {
+static void select_w5(P256_POINT *val, const P256_POINT in_t[16],
+                           int index, uint32_t flags) {
+  if (flags & P256_FLAG_AVX2) {
     ecp_nistz256_select_w5_avx2(val, in_t, index);
   } else {
     ecp_nistz256_select_w5_nohw(val, in_t, index);
   }
 }
 
-static void ecp_nistz256_select_w7(P256_POINT_AFFINE *val,
-                                   const P256_POINT_AFFINE in_t[64],
-                                   int index) {
-  if (avx2_available) {
+static void select_w7(P256_POINT_AFFINE *val,
+                           const P256_POINT_AFFINE in_t[64], int index,
+                           uint32_t flags) {
+  if (flags & P256_FLAG_AVX2) {
     ecp_nistz256_select_w7_avx2(val, in_t, index);
   } else {
     ecp_nistz256_select_w7_nohw(val, in_t, index);
   }
 }
 
-       void ecp_nistz256_point_double(P256_POINT *r, const P256_POINT *a) {
-  if (adx_bmi2_available) {
+static void point_double(P256_POINT *r, const P256_POINT *a, uint32_t flags) {
+  if (flags & P256_FLAG_ADX_BMI2) {
     ecp_nistz256_point_double_adx(r, a);
   } else {
     ecp_nistz256_point_double_nohw(r, a);
   }
 }
 
-       void ecp_nistz256_point_add(P256_POINT *r, const P256_POINT *a,
-                                   const P256_POINT *b) {
-  if (adx_bmi2_available) {
+static void point_add(P256_POINT *r, const P256_POINT *a, const P256_POINT *b,
+                      uint32_t flags) {
+  if (flags & P256_FLAG_ADX_BMI2) {
     ecp_nistz256_point_add_adx(r, a, b);
   } else {
     ecp_nistz256_point_add_nohw(r, a, b);
   }
 }
 
-       void ecp_nistz256_point_add_affine(P256_POINT *r, const P256_POINT *a,
-                                          const P256_POINT_AFFINE *b) {
-  if (adx_bmi2_available) {
+static void point_add_affine(P256_POINT *r, const P256_POINT *a,
+                             const P256_POINT_AFFINE *b, uint32_t flags) {
+  if (flags & P256_FLAG_ADX_BMI2) {
     ecp_nistz256_point_add_affine_adx(r, a, b);
   } else {
     ecp_nistz256_point_add_affine_nohw(r, a, b);
   }
+}
+#else
+// Only x86_64 has CPU variations to choose between.
+static inline void select_w5(P256_POINT *val, const P256_POINT in_t[16],
+                                  int index, uint32_t flags) {
+  (void)flags;
+  ecp_nistz256_select_w5(val, in_t, index);
+}
+
+static inline void select_w7(P256_POINT_AFFINE *val,
+                                  const P256_POINT_AFFINE in_t[64], int index,
+                                  uint32_t flags) {
+  (void)flags;
+  ecp_nistz256_select_w7(val, in_t, index);
+}
+
+static inline void point_double(P256_POINT *r, const P256_POINT *a,
+                                uint32_t flags) {
+  (void)flags;
+  ecp_nistz256_point_double(r, a);
+}
+
+static inline void point_add(P256_POINT *r, const P256_POINT *a,
+                             const P256_POINT *b, uint32_t flags) {
+  (void)flags;
+  ecp_nistz256_point_add(r, a, b);
+}
+
+static inline void point_add_affine(P256_POINT *r, const P256_POINT *a,
+                                    const P256_POINT_AFFINE *b,
+                                    uint32_t flags) {
+  (void)flags;
+  ecp_nistz256_point_add_affine(r, a, b);
 }
 #endif  // OPENSSL_X86_64
 
@@ -216,7 +207,8 @@ static void ecp_nistz256_select_w7(P256_POINT_AFFINE *val,
 static void ecp_nistz256_windowed_mul(P256_POINT *r,
                                       const BN_ULONG p_scalar[P256_LIMBS],
                                       const BN_ULONG p_x[P256_LIMBS],
-                                      const BN_ULONG p_y[P256_LIMBS]) {
+                                      const BN_ULONG p_y[P256_LIMBS],
+                                      uint32_t flags) {
   debug_assert_nonsecret(r != NULL);
   debug_assert_nonsecret(p_scalar != NULL);
   debug_assert_nonsecret(p_x != NULL);
@@ -241,21 +233,21 @@ static void ecp_nistz256_windowed_mul(P256_POINT *r,
   limbs_copy(row[1 - 1].Y, p_y, P256_LIMBS);
   limbs_copy(row[1 - 1].Z, ONE_MONT, P256_LIMBS);
 
-  ecp_nistz256_point_double(&row[2 - 1], &row[1 - 1]);
-  ecp_nistz256_point_add(&row[3 - 1], &row[2 - 1], &row[1 - 1]);
-  ecp_nistz256_point_double(&row[4 - 1], &row[2 - 1]);
-  ecp_nistz256_point_double(&row[6 - 1], &row[3 - 1]);
-  ecp_nistz256_point_double(&row[8 - 1], &row[4 - 1]);
-  ecp_nistz256_point_double(&row[12 - 1], &row[6 - 1]);
-  ecp_nistz256_point_add(&row[5 - 1], &row[4 - 1], &row[1 - 1]);
-  ecp_nistz256_point_add(&row[7 - 1], &row[6 - 1], &row[1 - 1]);
-  ecp_nistz256_point_add(&row[9 - 1], &row[8 - 1], &row[1 - 1]);
-  ecp_nistz256_point_add(&row[13 - 1], &row[12 - 1], &row[1 - 1]);
-  ecp_nistz256_point_double(&row[14 - 1], &row[7 - 1]);
-  ecp_nistz256_point_double(&row[10 - 1], &row[5 - 1]);
-  ecp_nistz256_point_add(&row[15 - 1], &row[14 - 1], &row[1 - 1]);
-  ecp_nistz256_point_add(&row[11 - 1], &row[10 - 1], &row[1 - 1]);
-  ecp_nistz256_point_double(&row[16 - 1], &row[8 - 1]);
+  point_double(&row[2 - 1], &row[1 - 1], flags);
+  point_add(&row[3 - 1], &row[2 - 1], &row[1 - 1], flags);
+  point_double(&row[4 - 1], &row[2 - 1], flags);
+  point_double(&row[6 - 1], &row[3 - 1], flags);
+  point_double(&row[8 - 1], &row[4 - 1], flags);
+  point_double(&row[12 - 1], &row[6 - 1], flags);
+  point_add(&row[5 - 1], &row[4 - 1], &row[1 - 1], flags);
+  point_add(&row[7 - 1], &row[6 - 1], &row[1 - 1], flags);
+  point_add(&row[9 - 1], &row[8 - 1], &row[1 - 1], flags);
+  point_add(&row[13 - 1], &row[12 - 1], &row[1 - 1], flags);
+  point_double(&row[14 - 1], &row[7 - 1], flags);
+  point_double(&row[10 - 1], &row[5 - 1], flags);
+  point_add(&row[15 - 1], &row[14 - 1], &row[1 - 1], flags);
+  point_add(&row[11 - 1], &row[10 - 1], &row[1 - 1], flags);
+  point_double(&row[16 - 1], &row[8 - 1], flags);
 
   BN_ULONG tmp[P256_LIMBS];
   alignas(32) P256_POINT h;
@@ -263,7 +255,7 @@ static void ecp_nistz256_windowed_mul(P256_POINT *r,
   crypto_word_t wvalue = p_str[(index - 1) / 8];
   wvalue = (wvalue >> ((index - 1) % 8)) & kMask;
 
-  ecp_nistz256_select_w5(r, table, (int)(booth_recode_w5(wvalue) >> 1));
+  select_w5(r, table, (int)(booth_recode_w5(wvalue) >> 1), flags);
 
   while (index >= 5) {
     if (index != 255) {
@@ -274,21 +266,21 @@ static void ecp_nistz256_windowed_mul(P256_POINT *r,
 
       wvalue = booth_recode_w5(wvalue);
 
-      ecp_nistz256_select_w5(&h, table, (int)(wvalue >> 1));
+      select_w5(&h, table, (int)(wvalue >> 1), flags);
 
       ecp_nistz256_neg(tmp, h.Y);
       copy_conditional(h.Y, tmp, (wvalue & 1));
 
-      ecp_nistz256_point_add(r, r, &h);
+      point_add(r, r, &h, flags);
     }
 
     index -= kWindowSize;
 
-    ecp_nistz256_point_double(r, r);
-    ecp_nistz256_point_double(r, r);
-    ecp_nistz256_point_double(r, r);
-    ecp_nistz256_point_double(r, r);
-    ecp_nistz256_point_double(r, r);
+    point_double(r, r, flags);
+    point_double(r, r, flags);
+    point_double(r, r, flags);
+    point_double(r, r, flags);
+    point_double(r, r, flags);
   }
 
   // Final window
@@ -297,12 +289,12 @@ static void ecp_nistz256_windowed_mul(P256_POINT *r,
 
   wvalue = booth_recode_w5(wvalue);
 
-  ecp_nistz256_select_w5(&h, table, (int)(wvalue >> 1));
+  select_w5(&h, table, (int)(wvalue >> 1), flags);
 
   ecp_nistz256_neg(tmp, h.Y);
   copy_conditional(h.Y, tmp, wvalue & 1);
 
-  ecp_nistz256_point_add(r, r, &h);
+  point_add(r, r, &h, flags);
 }
 
 static crypto_word_t calc_first_wvalue(size_t *index, const uint8_t p_str[33]) {
@@ -329,16 +321,17 @@ static crypto_word_t calc_wvalue(size_t *index, const uint8_t p_str[33]) {
 
 void p256_point_mul(Limb r[3][P256_LIMBS], const Limb p_scalar[P256_LIMBS],
                         const Limb p_x[P256_LIMBS],
-                        const Limb p_y[P256_LIMBS]) {
+                        const Limb p_y[P256_LIMBS], uint32_t flags) {
   alignas(32) P256_POINT out;
-  ecp_nistz256_windowed_mul(&out, p_scalar, p_x, p_y);
+  ecp_nistz256_windowed_mul(&out, p_scalar, p_x, p_y, flags);
 
   limbs_copy(r[0], out.X, P256_LIMBS);
   limbs_copy(r[1], out.Y, P256_LIMBS);
   limbs_copy(r[2], out.Z, P256_LIMBS);
 }
 
-void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
+void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS],
+                         uint32_t flags) {
   P256_SCALAR_BYTES p_str;
   p256_scalar_bytes_from_limbs(p_str, scalar);
 
@@ -348,7 +341,7 @@ void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
 
   alignas(32) P256_POINT_AFFINE t;
   alignas(32) P256_POINT p;
-  ecp_nistz256_select_w7(&t, ecp_nistz256_precomputed[0], (int)(wvalue >> 1));
+  select_w7(&t, ecp_nistz256_precomputed[0], (int)(wvalue >> 1), flags);
   ecp_nistz256_neg(p.Z, t.Y);
   copy_conditional(t.Y, p.Z, wvalue & 1);
 
@@ -363,7 +356,7 @@ void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
   for (int i = 1; i < 37; i++) {
     wvalue = calc_wvalue(&index, p_str);
 
-    ecp_nistz256_select_w7(&t, ecp_nistz256_precomputed[i], (int)(wvalue >> 1));
+    select_w7(&t, ecp_nistz256_precomputed[i], (int)(wvalue >> 1), flags);
 
     alignas(32) BN_ULONG neg_Y[P256_LIMBS];
     ecp_nistz256_neg(neg_Y, t.Y);
@@ -371,7 +364,7 @@ void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
 
     // Note |ecp_nistz256_point_add_affine| does not work if |p| and |t| are the
     // same non-infinity point.
-    ecp_nistz256_point_add_affine(&p, &p, &t);
+    point_add_affine(&p, &p, &t, flags);
   }
 
   limbs_copy(r[0], p.X, P256_LIMBS);
@@ -380,7 +373,8 @@ void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
 }
 
 void p256_point_mul_base_vartime(Limb r[3][P256_LIMBS],
-                                 const Limb g_scalar[P256_LIMBS]) {
+                                 const Limb g_scalar[P256_LIMBS],
+                                 uint32_t flags) {
   alignas(32) P256_POINT p;
   uint8_t p_str[33];
   OPENSSL_memcpy(p_str, g_scalar, 32);
@@ -425,7 +419,7 @@ void p256_point_mul_base_vartime(Limb r[3][P256_LIMBS],
     // Note |ecp_nistz256_point_add_affine| does not work if |p| and |t| are
     // the same non-infinity point, so it is important that we compute the
     // |g_scalar| term before the |p_scalar| term.
-    ecp_nistz256_point_add_affine(&p, &p, &t);
+    point_add_affine(&p, &p, &t, flags);
   }
 
 
