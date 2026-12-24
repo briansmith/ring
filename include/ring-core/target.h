@@ -42,7 +42,11 @@
 #elif !(defined(__ORDER_LITTLE_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)) && \
       !(defined(__ORDER_BIG_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__))
 #error "Unsupported endianness"
-#elif defined(__LP64__)
+// See `match_target_word_bits`.
+#elif defined(__AMDGPU__) || defined(__NVPTX__)
+#define OPENSSL_32_BIT
+// Including AArch64 ILP32.
+#elif defined(__aarch64__) || defined(__LP64__)
 #define OPENSSL_64_BIT
 #elif defined(__ILP32__)
 #define OPENSSL_32_BIT

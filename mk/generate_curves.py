@@ -254,7 +254,7 @@ def to_montgomery(x, p):
         value = mont64
     else:
         value = """
-        if cfg!(target_pointer_width = "64") {
+        if LIMB_BITS == 64 {
             %s
         } else {
             %s
@@ -268,7 +268,7 @@ def rr(p):
         value = mont64
     else:
         value = """
-        if cfg!(target_pointer_width = "64") {
+        if LIMB_BITS == 64 {
             %s
         } else {
             %s

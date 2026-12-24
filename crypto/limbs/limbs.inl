@@ -146,8 +146,8 @@ static inline void limbs_select(Limb r[], const Limb table[],
   for (size_t i = 0; i < num_limbs; ++i) {
     r[i] = 0;
   }
-
-  for (size_t e = 0; e < num_entries; ++e) {
+  for (size_t e_size_t = 0; e_size_t < num_entries; ++e_size_t) {
+    crypto_word_t e = (crypto_word_t)e_size_t;
     Limb equal = constant_time_eq_w(index, e);
     for (size_t i = 0; i < num_limbs; ++i) {
       r[i] = constant_time_select_w(equal, table[(e * num_limbs) + i], r[i]);

@@ -40,7 +40,10 @@ pub const ZERO: LeakyLimb = 0;
 
 pub type LimbMask = bb::BoolMask;
 
-pub fn limb_from_usize(value: usize) -> Limb {
+// Truncates `value` when limbs are narrower than pointers. Callers must ensure
+// that `value` fits in a `Limb`.
+#[allow(clippy::cast_possible_truncation)]
+pub const fn limb_from_usize(value: usize) -> Limb {
     match_target_word_bits! {
         64 => { value as u64 },
         32 => { value as u32 },
@@ -49,7 +52,7 @@ pub fn limb_from_usize(value: usize) -> Limb {
 
 // There is no truncation, by construction.
 #[allow(clippy::cast_possible_truncation)]
-pub fn usize_from_limb(value: Limb) -> usize {
+pub const fn usize_from_limb(value: Limb) -> usize {
     match_target_word_bits! {
         64 => { value as usize },
         32 => { value as usize },
