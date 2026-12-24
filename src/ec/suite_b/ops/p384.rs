@@ -12,9 +12,12 @@
 // OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 // CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use super::{PublicModulus, elem_sqr_rep, *};
-
-pub(super) const NUM_LIMBS: usize = 384 / LIMB_BITS;
+use super::{
+    PublicModulus,
+    elem::{prefix, prefix_chunks, prefix_chunks_mut, prefix_mut},
+    elem_sqr_rep, *,
+};
+use crate::ec::p384 as imp;
 
 pub static COMMON_OPS: CommonOps = CommonOps {
     num_limbs: elem::NumLimbs::P384,
@@ -55,7 +58,7 @@ pub static PRIVATE_KEY_OPS: PrivateKeyOps = PrivateKeyOps {
     common: &COMMON_OPS,
     elem_inv_squared: p384_elem_inv_squared,
     point_mul_base_impl: p384_point_mul_base_impl,
-    point_mul_impl: p384_point_mul,
+    point_mul_impl: p384_point_mul_impl,
     point_add_jacobian_impl: p384_point_add,
 };
 
@@ -122,10 +125,21 @@ fn p384_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
     q.elem_squared(&q.elem_squared(&acc))
 }
 
-fn p384_point_mul_base_impl(a: &Scalar, cpu: cpu::Features) -> Point {
+fn p384_point_mul_base_impl(a: &Scalar, _cpu: cpu::Features) -> Point {
     // XXX: Not efficient. TODO: Precompute multiples of the generator.
     let generator = (Elem::from(&GENERATOR.0), Elem::from(&GENERATOR.1));
-    PRIVATE_KEY_OPS.point_mul(a, &generator, cpu)
+    p384_point_mul_impl(a, &generator)
+}
+
+fn p384_point_mul_impl(p_scalar: &Scalar, (p_x, p_y): &(Elem<R>, Elem<R>)) -> Point {
+    let p_xy = [prefix(&p_x.limbs), prefix(&p_y.limbs)];
+    let mut r = Point::new_at_infinity();
+    let _ = imp::point_mul(
+        prefix_chunks_mut(&mut r.xyz).into(),
+        prefix(&p_scalar.limbs),
+        p_xy,
+    );
+    r
 }
 
 pub static PUBLIC_KEY_OPS: PublicKeyOps = PublicKeyOps {
@@ -274,38 +288,30 @@ fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, _cpu: cpu::Features) -
     r
 }
 
-unsafe extern "C" fn p384_elem_sqr_mont(
-    r: *mut Limb,   // [COMMON_OPS.num_limbs]
-    a: *const Limb, // [COMMON_OPS.num_limbs]
-) {
-    // XXX: Inefficient. TODO: Make a dedicated squaring routine.
-    unsafe {
-        p384_elem_mul_mont(r, a, a);
-    }
+fn p384_elem_mul_mont(a: &elem::Limbs, b: &elem::Limbs) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    let _ = imp::elem_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b));
+    r
 }
 
-prefixed_extern! {
-    unsafe fn p384_elem_mul_mont(
-        r: *mut Limb,   // [COMMON_OPS.num_limbs]
-        a: *const Limb, // [COMMON_OPS.num_limbs]
-        b: *const Limb, // [COMMON_OPS.num_limbs]
-    );
+fn p384_elem_sqr_mont(a: &elem::Limbs) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    let _ = imp::elem_sqr_mont(prefix_mut(&mut r).into(), prefix(a));
+    r
+}
 
-    unsafe fn p384_point_add(
-        r: *mut Limb,   // [3][COMMON_OPS.num_limbs]
-        a: *const Limb, // [3][COMMON_OPS.num_limbs]
-        b: *const Limb, // [3][COMMON_OPS.num_limbs]
-    );
-    unsafe fn p384_point_mul(
-        r: *mut Limb,          // [3][COMMON_OPS.num_limbs]
-        p_scalar: *const Limb, // [COMMON_OPS.num_limbs]
-        p_x: *const Limb,      // [COMMON_OPS.num_limbs]
-        p_y: *const Limb,      // [COMMON_OPS.num_limbs]
-    );
+fn p384_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs) -> elem::Limbs {
+    let mut r = [0; elem::NumLimbs::MAX];
+    let _ = imp::scalar_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b));
+    r
+}
 
-    unsafe fn p384_scalar_mul_mont(
-        r: *mut Limb,   // [COMMON_OPS.num_limbs]
-        a: *const Limb, // [COMMON_OPS.num_limbs]
-        b: *const Limb, // [COMMON_OPS.num_limbs]
+fn p384_point_add(a: &Point, b: &Point) -> Point {
+    let mut r = Point::new_at_infinity();
+    let _ = imp::point_add(
+        prefix_chunks_mut(&mut r.xyz).into(),
+        prefix_chunks(&a.xyz),
+        prefix_chunks(&b.xyz),
     );
+    r
 }

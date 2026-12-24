@@ -20,6 +20,20 @@ impl<'target, T> From<&'target mut T> for Uninit<'target, T> {
     }
 }
 
+impl<'target, T> Uninit<'target, T> {
+    pub fn as_mut_ptr(&mut self) -> *mut T {
+        self.target.as_mut_ptr()
+    }
+
+    /// # Safety
+    ///
+    /// The target must have been initialized, for example by a write through
+    /// `as_mut_ptr()`.
+    pub unsafe fn assume_init(self) -> &'target mut T {
+        unsafe { self.target.assume_init_mut() }
+    }
+}
+
 impl<'target, T: Copy> Uninit<'target, T> {
     pub fn write(self, value: T) -> &'target mut T {
         self.target.write(value)
