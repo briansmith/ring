@@ -32,68 +32,16 @@
 
 #if defined(OPENSSL_USE_NISTZ256)
 
+#if defined(OPENSSL_X86_64)
+// Bits of the `flags` argument that the Rust code passes to the functions that
+// dispatch between CPU variations. Keep in sync with
+// src/ec/p256.rs.
+#define P256_FLAG_ADX_BMI2 (UINT32_C(1) << 0)
+#define P256_FLAG_AVX2 (UINT32_C(1) << 1)
+#endif
+
 // ecp_nistz256_neg sets |res| to -|a| mod P.
 void ecp_nistz256_neg(BN_ULONG res[P256_LIMBS], const BN_ULONG a[P256_LIMBS]);
-
-// ecp_nistz256_mul_mont sets |res| to |a| * |b| * 2^-256 mod P.
-#if defined(OPENSSL_X86_64)
-void ecp_nistz256_mul_mont_nohw(BN_ULONG res[P256_LIMBS],
-                                const BN_ULONG a[P256_LIMBS],
-                                const BN_ULONG b[P256_LIMBS]);
-void ecp_nistz256_mul_mont_adx(BN_ULONG res[P256_LIMBS],
-                               const BN_ULONG a[P256_LIMBS],
-                               const BN_ULONG b[P256_LIMBS]);
-#else
-void ecp_nistz256_mul_mont(BN_ULONG res[P256_LIMBS],
-                           const BN_ULONG a[P256_LIMBS],
-                           const BN_ULONG b[P256_LIMBS]);
-#endif
-
-// ecp_nistz256_sqr_mont sets |res| to |a| * |a| * 2^-256 mod P.
-#if defined(OPENSSL_X86_64)
-void ecp_nistz256_sqr_mont_nohw(BN_ULONG res[P256_LIMBS],
-                                const BN_ULONG a[P256_LIMBS]);
-void ecp_nistz256_sqr_mont_adx(BN_ULONG res[P256_LIMBS],
-                               const BN_ULONG a[P256_LIMBS]);
-#else
-void ecp_nistz256_sqr_mont(BN_ULONG res[P256_LIMBS],
-                           const BN_ULONG a[P256_LIMBS]);
-#endif
-
-
-// P-256 scalar operations.
-//
-// The following functions compute modulo N, where N is the order of P-256. They
-// take fully-reduced inputs and give fully-reduced outputs.
-
-// ecp_nistz256_ord_mul_mont sets |res| to |a| * |b| where inputs and outputs
-// are in Montgomery form. That is, |res| is |a| * |b| * 2^-256 mod N.
-#if defined(OPENSSL_X86_64)
-void ecp_nistz256_ord_mul_mont_nohw(BN_ULONG res[P256_LIMBS],
-                                    const BN_ULONG a[P256_LIMBS],
-                                    const BN_ULONG b[P256_LIMBS]);
-void ecp_nistz256_ord_mul_mont_adx(BN_ULONG res[P256_LIMBS],
-                                   const BN_ULONG a[P256_LIMBS],
-                                   const BN_ULONG b[P256_LIMBS]);
-#else
-void ecp_nistz256_ord_mul_mont(BN_ULONG res[P256_LIMBS],
-                               const BN_ULONG a[P256_LIMBS],
-                               const BN_ULONG b[P256_LIMBS]);
-#endif
-
-// ecp_nistz256_ord_sqr_mont sets |res| to |a|^(2*|rep|) where inputs and
-// outputs are in Montgomery form. That is, |res| is
-// (|a| * 2^-256)^(2*|rep|) * 2^256 mod N.
-#if defined(OPENSSL_X86_64)
-void ecp_nistz256_ord_sqr_mont_nohw(BN_ULONG res[P256_LIMBS],
-                                    const BN_ULONG a[P256_LIMBS], BN_ULONG rep);
-void ecp_nistz256_ord_sqr_mont_adx(BN_ULONG res[P256_LIMBS],
-                                   const BN_ULONG a[P256_LIMBS], BN_ULONG rep);
-#else
-void ecp_nistz256_ord_sqr_mont(BN_ULONG res[P256_LIMBS],
-                               const BN_ULONG a[P256_LIMBS], BN_ULONG rep);
-#endif
-
 
 
 // P-256 point operations.
