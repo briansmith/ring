@@ -225,6 +225,11 @@ debug-assertions = false
 codegen-units = 1
 overflow-checks = true
 
+[profile.dev]
+# See BUILDING.md. 1 instead of 3 is used to preserve coverage data.
+opt-level = 1
+codegen-units = 1
+
 [profile.release]
 opt-level = 3
 debug = false

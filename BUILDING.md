@@ -26,6 +26,27 @@ supported.
 For Windows ARM64 targets (aarch64-pc-windows-msvc), the Visual Studio Build
 Tools “VS 2022 C++ ARM64 build tools” and "clang" components must be installed.
 
+Optimizing *ring* in Debug and Size-optimized Builds
+----------------------------------------------------
+
+The optimization settings in the top-level application determine the
+optimization settings used in dependencies. *ring* requires the compiler to
+optimize it even in debug builds to get reasonable performance. This mattered
+less in the past because a lot of stuff was in C and/or assembly, but it
+increasingly matters now. To avoid unusably slow performance, add this to the
+`Cargo.toml` at the root of the application's workspace. (Cargo ignores profile
+settings elsewhere, including the ones in *ring*'s own Cargo.toml.)
+
+```toml
+[profile.dev.package.ring]
+opt-level = 3
+codegen-units = 1
+
+[profile.release.package.ring]
+opt-level = 3
+codegen-units = 1
+```
+
 Packaged Builds
 ---------------
 
