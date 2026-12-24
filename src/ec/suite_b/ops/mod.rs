@@ -22,7 +22,7 @@ use crate::{
 };
 use core::{marker::PhantomData, num::NonZero};
 
-use elem::{mul_mont, unary_op, unary_op_assign, unary_op_from_binary_op_assign};
+use elem::mul_mont;
 
 /// A field element, i.e. an element of ℤ/qℤ for the curve's field modulus
 /// *q*.
@@ -164,11 +164,6 @@ impl CommonOps {
     }
 
     #[inline]
-    fn elem_mul(&self, a: &mut Elem<R>, b: &Elem<R>, _cpu: cpu::Features) {
-        elem::binary_op_assign(self.elem_mul_mont, a, b)
-    }
-
-    #[inline]
     fn elem_product<EA: Encoding, EB: Encoding>(
         &self,
         a: &Elem<EA>,
@@ -182,22 +177,14 @@ impl CommonOps {
     }
 
     #[inline]
-    fn elem_square(&self, a: &mut Elem<R>, _cpu: cpu::Features) {
-        unary_op_assign(self.elem_sqr_mont, a);
-    }
-
-    #[inline]
     fn elem_squared(&self, a: &Elem<R>, _cpu: cpu::Features) -> Elem<R> {
-        unary_op(self.elem_sqr_mont, a)
+        let mut r = Elem::zero();
+        unsafe { (self.elem_sqr_mont)(r.limbs.as_mut_ptr(), a.limbs.as_ptr()) }
+        r
     }
 }
 
 impl Modulus<Q> {
-    #[inline]
-    pub fn elem_mul(&self, a: &mut Elem<R>, b: &Elem<R>) {
-        self.cops.elem_mul(a, b, self.cpu)
-    }
-
     #[inline]
     pub fn elem_product<EA: Encoding, EB: Encoding>(
         &self,
@@ -208,11 +195,6 @@ impl Modulus<Q> {
         (EA, EB): ProductEncoding,
     {
         self.cops.elem_product(a, b, self.cpu)
-    }
-
-    #[inline]
-    pub fn elem_square(&self, a: &mut Elem<R>) {
-        self.cops.elem_square(a, self.cpu)
     }
 
     #[inline]
@@ -512,7 +494,7 @@ fn elem_sqr_rep(
 ) -> Elem<R> {
     let mut r = ops.elem_squared(a, cpu);
     for _ in 1..rep.get() {
-        ops.elem_square(&mut r, cpu);
+        r = ops.elem_squared(&r, cpu);
     }
     r
 }
@@ -830,11 +812,11 @@ mod tests {
         test::run(test_file, |section, test_case| {
             assert_eq!(section, "");
 
-            let mut a = consume_elem_mont(q, test_case, "a");
+            let a = consume_elem_mont(q, test_case, "a");
             let b = consume_elem_mont(q, test_case, "b");
             let r = consume_elem_mont(q, test_case, "r");
-            q.elem_mul(&mut a, &b);
-            assert_limbs_are_equal(ops, &a.limbs, &r.limbs);
+            let actual_product = q.elem_product(&a, &b);
+            assert_limbs_are_equal(ops, &actual_product.limbs, &r.limbs);
 
             Ok(())
         })
