@@ -108,6 +108,21 @@ typedef struct {
   BN_ULONG Y[P256_LIMBS];
 } P256_POINT_AFFINE;
 
+// The Rust code passes a `[[Limb; P256_LIMBS]; 3]` where a function takes a
+// `P256_POINT`, and a `[[Limb; P256_LIMBS]; 2]` where a function takes a
+// `P256_POINT_AFFINE`. Those arrays have the size of their limbs and are
+// aligned like one limb. A struct may be aligned more strictly than its
+// members, which its size doesn't always show, so check both.
+OPENSSL_STATIC_ASSERT(sizeof(P256_POINT) == sizeof(BN_ULONG[3][P256_LIMBS]),
+                      "P256_POINT isn't three arrays of limbs");
+OPENSSL_STATIC_ASSERT(alignof(P256_POINT) == alignof(BN_ULONG),
+                      "P256_POINT isn't aligned like a limb");
+OPENSSL_STATIC_ASSERT(sizeof(P256_POINT_AFFINE) ==
+                          sizeof(BN_ULONG[2][P256_LIMBS]),
+                      "P256_POINT_AFFINE isn't two arrays of limbs");
+OPENSSL_STATIC_ASSERT(alignof(P256_POINT_AFFINE) == alignof(BN_ULONG),
+                      "P256_POINT_AFFINE isn't aligned like a limb");
+
 // ecp_nistz256_select_w5 sets |*val| to |in_t[index-1]| if 1 <= |index| <= 16
 // and all zeros (the point at infinity) if |index| is 0. This is done in
 // constant time.

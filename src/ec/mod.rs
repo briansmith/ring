@@ -65,4 +65,6 @@ pub const PKCS8_DOCUMENT_MAX_LEN: usize = 40 + SCALAR_MAX_BYTES + keys::PUBLIC_K
 
 pub mod curve25519;
 mod keys;
+mod p256;
+mod p384;
 pub mod suite_b;

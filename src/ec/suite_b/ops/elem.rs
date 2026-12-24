@@ -12,9 +12,9 @@
 // OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 // CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use crate::ec::suite_b::ops::{
-    p256::NUM_LIMBS as P256_NUM_LIMBS, p384::NUM_LIMBS as P384_NUM_LIMBS,
-};
+use crate::ec::{p256::NUM_LIMBS as P256_NUM_LIMBS, p384::NUM_LIMBS as P384_NUM_LIMBS};
+#[allow(unused_imports)]
+use crate::polyfill::prelude::*;
 use crate::{
     arithmetic::{
         limbs_from_hex,
@@ -23,6 +23,54 @@ use crate::{
     limb::{LeakyLimb, Limb},
 };
 use core::marker::PhantomData;
+
+pub type Limbs = [Limb; NumLimbs::MAX];
+
+/// `f(a, b)`.
+pub type BinaryOp = fn(a: &Limbs, b: &Limbs) -> Limbs;
+
+/// `f(a)`.
+pub type UnaryOp = fn(a: &Limbs) -> Limbs;
+
+// Returns the first `N` limbs of `a`.
+#[inline(always)]
+pub fn prefix<const N: usize, const M: usize>(a: &[Limb; M]) -> &[Limb; N] {
+    const { assert!(N <= M) };
+    // `a` has `M` limbs and `N <= M`, so it has a first chunk of `N` limbs.
+    a.first_chunk().unwrap_or_else(|| unreachable!())
+}
+
+// Returns the first `N` limbs of `a`.
+#[inline(always)]
+pub fn prefix_mut<const N: usize, const M: usize>(a: &mut [Limb; M]) -> &mut [Limb; N] {
+    const { assert!(N <= M) };
+    // `a` has `M` limbs and `N <= M`, so it has a first chunk of `N` limbs.
+    a.first_chunk_mut().unwrap_or_else(|| unreachable!())
+}
+
+// Returns the first `K * N` limbs of `a` as `K` chunks of `N` limbs.
+#[inline(always)]
+pub fn prefix_chunks<const N: usize, const K: usize, const M: usize>(
+    a: &[Limb; M],
+) -> &[[Limb; N]; K] {
+    const { assert!(N != 0) };
+    const { assert!(K <= M / N) };
+    let (chunks, _) = a.as_chunks::<N>();
+    // `chunks` has `M / N` chunks and `K <= M / N`, so it has a first `K` chunks.
+    chunks.first_chunk().unwrap_or_else(|| unreachable!())
+}
+
+// Returns the first `K * N` limbs of `a` as `K` chunks of `N` limbs.
+#[inline(always)]
+pub fn prefix_chunks_mut<const N: usize, const K: usize, const M: usize>(
+    a: &mut [Limb; M],
+) -> &mut [[Limb; N]; K] {
+    const { assert!(N != 0) };
+    const { assert!(K <= M / N) };
+    let (chunks, _) = a.as_chunks_mut::<N>();
+    // `chunks` has `M / N` chunks and `K <= M / N`, so it has a first `K` chunks.
+    chunks.first_chunk_mut().unwrap_or_else(|| unreachable!())
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum NumLimbs {
@@ -105,14 +153,16 @@ impl<M, E: Encoding> PublicElem<M, E> {
 
 #[inline]
 pub fn mul_mont<M, EA: Encoding, EB: Encoding>(
-    f: unsafe extern "C" fn(r: *mut Limb, a: *const Limb, b: *const Limb),
+    f: BinaryOp,
     a: &Elem<M, EA>,
     b: &Elem<M, EB>,
 ) -> Elem<M, <(EA, EB) as ProductEncoding>::Output>
 where
     (EA, EB): ProductEncoding,
 {
-    let mut r = Elem::zero();
-    unsafe { f(r.limbs.as_mut_ptr(), a.limbs.as_ptr(), b.limbs.as_ptr()) }
-    r
+    Elem {
+        limbs: f(&a.limbs, &b.limbs),
+        m: PhantomData,
+        encoding: PhantomData,
+    }
 }
