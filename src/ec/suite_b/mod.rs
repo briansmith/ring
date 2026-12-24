@@ -143,7 +143,7 @@ fn verify_affine_point_is_on_the_curve_scaled(
 
     let mut rhs = q.elem_squared(x);
     q.add_assign(&mut rhs, a_scaled);
-    q.elem_mul(&mut rhs, x);
+    let mut rhs = q.elem_product(&rhs, x);
     q.add_assign(&mut rhs, b_scaled);
 
     if !q.elems_are_equal(&lhs, &rhs).leak() {

@@ -12,11 +12,7 @@
 // OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 // CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use super::{
-    PublicModulus,
-    elem::{binary_op, binary_op_assign},
-    elem_sqr_rep, *,
-};
+use super::{PublicModulus, elem_sqr_rep, *};
 
 pub(super) const NUM_LIMBS: usize = 384 / LIMB_BITS;
 
@@ -82,19 +78,13 @@ fn p384_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
     }
 
     #[inline]
-    fn sqr_rep_acc<const REP: LeakyWord>(q: &Modulus<Q>, acc: &mut Elem<R>) {
-        *acc = sqr_rep::<REP>(q, acc);
-    }
-
-    #[inline]
     fn sqr_mul<const REP: LeakyWord>(q: &Modulus<Q>, a: &Elem<R>, b: &Elem<R>) -> Elem<R> {
         q.elem_product(&sqr_rep::<REP>(q, a), b)
     }
 
     #[inline]
     fn sqr_mul_acc<const REP: LeakyWord>(q: &Modulus<Q>, acc: &mut Elem<R>, b: &Elem<R>) {
-        sqr_rep_acc::<REP>(q, acc);
-        q.elem_mul(acc, b)
+        *acc = sqr_mul::<REP>(q, acc, b);
     }
 
     let b_1 = &a;
@@ -129,10 +119,7 @@ fn p384_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
 
     // fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff
     // 0000000000000000fffffffc
-    q.elem_square(&mut acc);
-    q.elem_square(&mut acc);
-
-    acc
+    q.elem_squared(&q.elem_squared(&acc))
 }
 
 fn p384_point_mul_base_impl(a: &Scalar, cpu: cpu::Features) -> Point {
@@ -185,7 +172,7 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
 
     #[inline]
     fn mul(a: &Scalar<R>, b: &Scalar<R>, _cpu: cpu::Features) -> Scalar<R> {
-        binary_op(p384_scalar_mul_mont, a, b)
+        mul_mont(p384_scalar_mul_mont, a, b)
     }
 
     #[inline]
@@ -199,11 +186,6 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
     }
 
     #[inline]
-    fn sqr_rep_acc<const REP: LeakyWord>(acc: &mut Scalar<R>, cpu: cpu::Features) {
-        *acc = sqr_rep::<REP>(acc, cpu);
-    }
-
-    #[inline]
     fn sqr_mul<const REP: LeakyWord>(
         a: &Scalar<R>,
         b: &Scalar<R>,
@@ -214,8 +196,7 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
 
     #[inline]
     fn sqr_mul_acc<const REP: LeakyWord>(acc: &mut Scalar<R>, b: &Scalar<R>, cpu: cpu::Features) {
-        sqr_rep_acc::<REP>(acc, cpu);
-        binary_op_assign(p384_scalar_mul_mont, acc, b)
+        *acc = sqr_mul::<REP>(acc, b, cpu);
     }
 
     let b_1 = &a;
@@ -286,9 +267,9 @@ fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
 
 // Returns `a` squared `rep` times.
 fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, _cpu: cpu::Features) -> Scalar<R> {
-    let mut r = binary_op(p384_scalar_mul_mont, a, a);
+    let mut r = mul_mont(p384_scalar_mul_mont, a, a);
     for _ in 1..rep.get() {
-        unary_op_from_binary_op_assign(p384_scalar_mul_mont, &mut r);
+        r = mul_mont(p384_scalar_mul_mont, &r, &r);
     }
     r
 }
