@@ -198,6 +198,14 @@ unstable-testing-arm-no-neon = []
 test_logging = []
 wasm32_unknown_unknown_js = ["getrandom/wasm_js"]
 
+[lints.rust]
+# Values of `target_arch` and `target_os` that the MSRV's compiler doesn't
+# know about yet.
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(target_arch, values("amdgpu"))',
+    'cfg(target_os, values("cygwin"))',
+] }
+
 [package.metadata.cargo-semver-checks.lints]
 trait_marked_deprecated = { level = "warn" }
 function_marked_deprecated = { level = "warn" }
