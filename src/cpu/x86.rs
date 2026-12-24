@@ -47,7 +47,7 @@ pub(super) mod featureflags {
             // SAFETY: `cpuid_all` assumes CPUID is available and that it is
             // compatible with Intel.
             let cpuid_results = unsafe { cpuid_all() };
-            let detected = cpuid_to_caps_and_set_c_flags(cpuid_results);
+            let detected = cpuid_to_caps(cpuid_results);
             let merged = CAPS_STATIC | detected;
             Shift::INITIALIZED_MASK | merged
         });
@@ -116,7 +116,7 @@ unsafe fn cpuid_all() -> CpuidSummary {
     }
 }
 
-fn cpuid_to_caps_and_set_c_flags(r: CpuidSummary) -> u32 {
+fn cpuid_to_caps(r: CpuidSummary) -> u32 {
     let CpuidSummary {
         leaf1_edx,
         leaf1_ecx,

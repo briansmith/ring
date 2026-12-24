@@ -32,6 +32,14 @@
 
 #if defined(OPENSSL_USE_NISTZ256)
 
+#if defined(OPENSSL_X86_64)
+// Bits of the `flags` argument that the Rust code passes to the functions that
+// dispatch between CPU variations. Keep in sync with
+// src/ec/p256.rs.
+#define P256_FLAG_ADX_BMI2 (UINT32_C(1) << 0)
+#define P256_FLAG_AVX2 (UINT32_C(1) << 1)
+#endif
+
 // ecp_nistz256_neg sets |res| to -|a| mod P.
 void ecp_nistz256_neg(BN_ULONG res[P256_LIMBS], const BN_ULONG a[P256_LIMBS]);
 
@@ -179,6 +187,28 @@ void ecp_nistz256_point_add_affine_nohw(P256_POINT *r, const P256_POINT *a,
 #else
 void ecp_nistz256_point_add_affine(P256_POINT *r, const P256_POINT *a,
                                    const P256_POINT_AFFINE *b);
+#endif
+
+#if defined(OPENSSL_X86_64)
+// The dispatchers, which the Rust code calls as `p256_*`. See the definitions
+// of `P256_FLAG_ADX_BMI2` and `P256_FLAG_AVX2` above.
+void ecp_nistz256_mul_mont(BN_ULONG res[P256_LIMBS],
+                           const BN_ULONG a[P256_LIMBS],
+                           const BN_ULONG b[P256_LIMBS], uint32_t flags);
+void ecp_nistz256_sqr_mont(BN_ULONG res[P256_LIMBS],
+                           const BN_ULONG a[P256_LIMBS], uint32_t flags);
+void ecp_nistz256_ord_mul_mont(BN_ULONG res[P256_LIMBS],
+                               const BN_ULONG a[P256_LIMBS],
+                               const BN_ULONG b[P256_LIMBS], uint32_t flags);
+void ecp_nistz256_ord_sqr_mont(BN_ULONG res[P256_LIMBS],
+                               const BN_ULONG a[P256_LIMBS], BN_ULONG rep,
+                               uint32_t flags);
+void ecp_nistz256_point_double(P256_POINT *r, const P256_POINT *a,
+                               uint32_t flags);
+void ecp_nistz256_point_add(P256_POINT *r, const P256_POINT *a,
+                            const P256_POINT *b, uint32_t flags);
+void ecp_nistz256_point_add_affine(P256_POINT *r, const P256_POINT *a,
+                                   const P256_POINT_AFFINE *b, uint32_t flags);
 #endif
 
 #endif /* defined(OPENSSL_USE_NISTZ256) */

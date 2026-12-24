@@ -355,7 +355,9 @@ static crypto_word_t fiat_p256_get_bit(const Limb in[P256_LIMBS], int i) {
 }
 
 void p256_point_mul(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS],
-                    const Limb p_x[P256_LIMBS], const Limb p_y[P256_LIMBS]) {
+                    const Limb p_x[P256_LIMBS], const Limb p_y[P256_LIMBS],
+                    uint32_t flags) {
+  (void)flags;
   debug_assert_nonsecret(r != NULL);
   debug_assert_nonsecret(scalar != NULL);
   debug_assert_nonsecret(p_x != NULL);
@@ -427,7 +429,9 @@ void p256_point_mul(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS],
   fiat_p256_to_words(r[2], nq[2]);
 }
 
-void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS]) {
+void p256_point_mul_base(Limb r[3][P256_LIMBS], const Limb scalar[P256_LIMBS],
+                         uint32_t flags) {
+  (void)flags;
   // Set nq to the point at infinity.
   fiat_p256_felem nq[3] = {{0}, {0}, {0}}, tmp[3];
 

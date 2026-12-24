@@ -167,18 +167,18 @@ impl CommonOps {
         &self,
         a: &Elem<EA>,
         b: &Elem<EB>,
-        _cpu: cpu::Features,
+        cpu: cpu::Features,
     ) -> Elem<<(EA, EB) as ProductEncoding>::Output>
     where
         (EA, EB): ProductEncoding,
     {
-        mul_mont(self.elem_mul_mont, a, b)
+        mul_mont(self.elem_mul_mont, a, b, cpu)
     }
 
     #[inline]
-    fn elem_squared(&self, a: &Elem<R>, _cpu: cpu::Features) -> Elem<R> {
+    fn elem_squared(&self, a: &Elem<R>, cpu: cpu::Features) -> Elem<R> {
         Elem {
-            limbs: (self.elem_sqr_mont)(&a.limbs),
+            limbs: (self.elem_sqr_mont)(&a.limbs, cpu),
             m: PhantomData,
             encoding: PhantomData,
         }
@@ -229,8 +229,8 @@ impl Modulus<Q> {
 }
 
 impl PrivateKeyOps {
-    pub(super) fn point_sum(&self, a: &Point, b: &Point, _cpu: cpu::Features) -> Point {
-        (self.point_add_jacobian_impl)(a, b)
+    pub(super) fn point_sum(&self, a: &Point, b: &Point, cpu: cpu::Features) -> Point {
+        (self.point_add_jacobian_impl)(a, b, cpu)
     }
 }
 
@@ -267,8 +267,8 @@ pub struct PrivateKeyOps {
     pub common: &'static CommonOps,
     elem_inv_squared: fn(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R>,
     point_mul_base_impl: fn(a: &Scalar, cpu: cpu::Features) -> Point,
-    point_mul_impl: fn(p_scalar: &Scalar, p_xy: &(Elem<R>, Elem<R>)) -> Point,
-    point_add_jacobian_impl: fn(a: &Point, b: &Point) -> Point,
+    point_mul_impl: fn(p_scalar: &Scalar, p_xy: &(Elem<R>, Elem<R>), cpu: cpu::Features) -> Point,
+    point_add_jacobian_impl: fn(a: &Point, b: &Point, cpu: cpu::Features) -> Point,
 }
 
 impl PrivateKeyOps {
@@ -286,9 +286,9 @@ impl PrivateKeyOps {
         &self,
         p_scalar: &Scalar,
         p_xy: &(Elem<R>, Elem<R>),
-        _cpu: cpu::Features,
+        cpu: cpu::Features,
     ) -> Point {
-        (self.point_mul_impl)(p_scalar, p_xy)
+        (self.point_mul_impl)(p_scalar, p_xy, cpu)
     }
 
     #[inline]
@@ -314,13 +314,13 @@ impl PublicKeyOps {
         q: &Modulus<Q>,
         input: &mut untrusted::Reader,
     ) -> Result<Elem<R>, error::Unspecified> {
-        let _cpu = cpu::features();
+        let cpu = cpu::features();
         let encoded_value = input.read_bytes(self.common.len())?;
         let parsed = parse_big_endian_fixed_consttime(q, encoded_value, AllowZero::Yes)?;
         let rr = Elem::from(&self.common.q.rr);
         // Montgomery encode (elem_to_mont).
         // TODO: do something about this.
-        Ok(mul_mont(self.common.elem_mul_mont, &parsed, &rr))
+        Ok(mul_mont(self.common.elem_mul_mont, &parsed, &rr, cpu))
     }
 }
 
@@ -353,12 +353,12 @@ impl ScalarOps {
         &self,
         a: &Scalar<EA>,
         b: &Scalar<EB>,
-        _cpu: cpu::Features,
+        cpu: cpu::Features,
     ) -> Scalar<<(EA, EB) as ProductEncoding>::Output>
     where
         (EA, EB): ProductEncoding,
     {
-        mul_mont(self.scalar_mul_mont, a, b)
+        mul_mont(self.scalar_mul_mont, a, b, cpu)
     }
 }
 
@@ -839,6 +839,7 @@ mod tests {
                     elem::prefix_mut(&mut r).into(),
                     elem::prefix(a),
                     rep,
+                    cpu::features().into(),
                 );
                 r
             },
@@ -935,6 +936,7 @@ mod tests {
                     elem::prefix_chunks_mut(&mut r.xyz).into(),
                     elem::prefix_chunks(&a.xyz),
                     elem::prefix_chunks(b),
+                    cpu::features().into(),
                 );
                 r
             },
@@ -973,6 +975,7 @@ mod tests {
                 let _ = crate::ec::p256::point_double(
                     elem::prefix_chunks_mut(&mut r.xyz).into(),
                     elem::prefix_chunks(&a.xyz),
+                    cpu::features().into(),
                 );
                 r
             },

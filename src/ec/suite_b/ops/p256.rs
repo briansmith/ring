@@ -101,22 +101,28 @@ fn p256_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
     q.elem_squared(&q.elem_squared(&acc))
 }
 
-fn p256_point_mul_base_impl(g_scalar: &Scalar, _cpu: cpu::Features) -> Point {
+fn p256_point_mul_base_impl(g_scalar: &Scalar, cpu: cpu::Features) -> Point {
     let mut r = Point::new_at_infinity();
     let _ = imp::point_mul_base(
         prefix_chunks_mut(&mut r.xyz).into(),
         prefix(&g_scalar.limbs),
+        cpu.into(),
     );
     r
 }
 
-fn p256_point_mul_impl(p_scalar: &Scalar, (p_x, p_y): &(Elem<R>, Elem<R>)) -> Point {
+fn p256_point_mul_impl(
+    p_scalar: &Scalar,
+    (p_x, p_y): &(Elem<R>, Elem<R>),
+    cpu: cpu::Features,
+) -> Point {
     let p_xy = [prefix(&p_x.limbs), prefix(&p_y.limbs)];
     let mut r = Point::new_at_infinity();
     let _ = imp::point_mul(
         prefix_chunks_mut(&mut r.xyz).into(),
         prefix(&p_scalar.limbs),
         p_xy,
+        cpu.into(),
     );
     r
 }
@@ -142,11 +148,12 @@ pub static PUBLIC_SCALAR_OPS: PublicScalarOps = PublicScalarOps {
     scalar_inv_to_mont_vartime: |s, cpu| PRIVATE_SCALAR_OPS.scalar_inv_to_mont(s, cpu),
 };
 
-fn point_mul_base_vartime(g_scalar: &Scalar, _cpu: cpu::Features) -> Point {
+fn point_mul_base_vartime(g_scalar: &Scalar, cpu: cpu::Features) -> Point {
     let mut r = Point::new_at_infinity();
     let _ = imp::point_mul_base_vartime(
         prefix_chunks_mut(&mut r.xyz).into(),
         prefix(&g_scalar.limbs),
+        cpu.into(),
     );
     r
 }
@@ -184,8 +191,8 @@ fn p256_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
     //    0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63254f
 
     #[inline]
-    fn mul(a: &Scalar<R>, b: &Scalar<R>, _cpu: cpu::Features) -> Scalar<R> {
-        mul_mont(p256_scalar_mul_mont, a, b)
+    fn mul(a: &Scalar<R>, b: &Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
+        mul_mont(p256_scalar_mul_mont, a, b, cpu)
     }
 
     #[inline]
@@ -273,36 +280,42 @@ fn p256_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
 }
 
 // Returns `a` squared `rep` times.
-fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, _cpu: cpu::Features) -> Scalar<R> {
+fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, cpu: cpu::Features) -> Scalar<R> {
     let mut r = Scalar::zero();
-    let _ = imp::scalar_sqr_rep_mont(prefix_mut(&mut r.limbs).into(), prefix(&a.limbs), rep);
+    let _ = imp::scalar_sqr_rep_mont(
+        prefix_mut(&mut r.limbs).into(),
+        prefix(&a.limbs),
+        rep,
+        cpu.into(),
+    );
     r
 }
 
-fn p256_mul_mont(a: &elem::Limbs, b: &elem::Limbs) -> elem::Limbs {
+fn p256_mul_mont(a: &elem::Limbs, b: &elem::Limbs, cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::elem_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b));
+    let _ = imp::elem_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b), cpu.into());
     r
 }
 
-fn p256_sqr_mont(a: &elem::Limbs) -> elem::Limbs {
+fn p256_sqr_mont(a: &elem::Limbs, cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::elem_sqr_mont(prefix_mut(&mut r).into(), prefix(a));
+    let _ = imp::elem_sqr_mont(prefix_mut(&mut r).into(), prefix(a), cpu.into());
     r
 }
 
-fn p256_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs) -> elem::Limbs {
+fn p256_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs, cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::scalar_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b));
+    let _ = imp::scalar_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b), cpu.into());
     r
 }
 
-fn p256_point_add(a: &Point, b: &Point) -> Point {
+fn p256_point_add(a: &Point, b: &Point, cpu: cpu::Features) -> Point {
     let mut r = Point::new_at_infinity();
     let _ = imp::point_add(
         prefix_chunks_mut(&mut r.xyz).into(),
         prefix_chunks(&a.xyz),
         prefix_chunks(&b.xyz),
+        cpu.into(),
     );
     r
 }
