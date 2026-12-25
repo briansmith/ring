@@ -81,6 +81,8 @@ pub mod ptr;
 
 pub(crate) mod slice;
 
+pub(crate) mod slots;
+
 mod smaller_chunks;
 
 mod start_ptr;

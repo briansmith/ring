@@ -21,6 +21,12 @@ impl<'target, T> From<&'target mut T> for Uninit<'target, T> {
     }
 }
 
+impl<'target, T> From<&'target mut MaybeUninit<T>> for Uninit<'target, T> {
+    fn from(target: &'target mut MaybeUninit<T>) -> Self {
+        Self { target }
+    }
+}
+
 impl<'target, T> Uninit<'target, T> {
     pub fn reborrow_mut(&mut self) -> Uninit<'_, T> {
         Uninit {
