@@ -69,13 +69,13 @@ pub fn point_mul_base<'r>(
 ) -> &'r mut [Limbs; 3] {
     prefixed_extern! {
         unsafe fn p256_point_mul_base(
-            r: *mut [Limbs; 3],
-            g_scalar: *const Limbs,
+            r: Uninit<[Limbs; 3]>,
+            g_scalar: &Limbs,
             flags: u32,
         );
     }
     unsafe {
-        p256_point_mul_base(r.as_mut_ptr(), g_scalar, cpu_point_mul_flags(cpu));
+        p256_point_mul_base(r.reborrow_mut(), g_scalar, cpu_point_mul_flags(cpu));
         r.assume_init()
     }
 }
@@ -88,15 +88,21 @@ pub fn point_mul<'r>(
 ) -> &'r mut [Limbs; 3] {
     prefixed_extern! {
         unsafe fn p256_point_mul(
-            r: *mut [Limbs; 3],
-            p_scalar: *const Limbs,
-            p_x: *const Limbs,
-            p_y: *const Limbs,
+            r: Uninit<[Limbs; 3]>,
+            p_scalar: &Limbs,
+            p_x: &Limbs,
+            p_y: &Limbs,
             flags: u32,
         );
     }
     unsafe {
-        p256_point_mul(r.as_mut_ptr(), p_scalar, p_x, p_y, cpu_point_mul_flags(cpu));
+        p256_point_mul(
+            r.reborrow_mut(),
+            p_scalar,
+            p_x,
+            p_y,
+            cpu_point_mul_flags(cpu),
+        );
         r.assume_init()
     }
 }
@@ -111,14 +117,14 @@ pub fn point_mul_base_vartime<'r>(
                      target_arch = "x86_64"))] {
             prefixed_extern! {
                 unsafe fn p256_point_mul_base_vartime(
-                    r: *mut [Limbs; 3],
-                    g_scalar: *const Limbs,
+                    r: Uninit<[Limbs; 3]>,
+                    g_scalar: &Limbs,
                     flags: u32,
                 );
             }
             let mut r = r;
             unsafe {
-                p256_point_mul_base_vartime(r.as_mut_ptr(), g_scalar, cpu_point_mul_flags(cpu));
+                p256_point_mul_base_vartime(r.reborrow_mut(), g_scalar, cpu_point_mul_flags(cpu));
                 r.assume_init()
             }
         } else {
@@ -137,38 +143,38 @@ pub fn point_add<'r>(
         if #[cfg(target_arch = "x86_64")] {
             prefixed_extern! {
                 unsafe fn ecp_nistz256_point_add_adx(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
-                    b: *const [Limbs; 3],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
+                    b: &[Limbs; 3],
                 );
                 unsafe fn ecp_nistz256_point_add_nohw(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
-                    b: *const [Limbs; 3],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
+                    b: &[Limbs; 3],
                 );
             }
             if Option::<AdxBmi2>::is_some(&cpu) {
                 unsafe {
-                    ecp_nistz256_point_add_adx(r.as_mut_ptr(), a, b);
+                    ecp_nistz256_point_add_adx(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             } else {
                 unsafe {
-                    ecp_nistz256_point_add_nohw(r.as_mut_ptr(), a, b);
+                    ecp_nistz256_point_add_nohw(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             }
         } else {
             prefixed_extern! {
                 unsafe fn p256_point_add(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
-                    b: *const [Limbs; 3],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
+                    b: &[Limbs; 3],
                 );
             }
             let _ = cpu;
             unsafe {
-                p256_point_add(r.as_mut_ptr(), a, b);
+                p256_point_add(r.reborrow_mut(), a, b);
                 r.assume_init()
             }
         }
@@ -186,38 +192,38 @@ pub fn point_add_affine<'r>(
         if #[cfg(target_arch = "x86_64")] {
             prefixed_extern! {
                 unsafe fn ecp_nistz256_point_add_affine_adx(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
-                    b: *const [Limbs; 2],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
+                    b: &[Limbs; 2],
                 );
                 unsafe fn ecp_nistz256_point_add_affine_nohw(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
-                    b: *const [Limbs; 2],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
+                    b: &[Limbs; 2],
                 );
             }
             if Option::<AdxBmi2>::is_some(&cpu) {
                 unsafe {
-                    ecp_nistz256_point_add_affine_adx(r.as_mut_ptr(), a, b);
+                    ecp_nistz256_point_add_affine_adx(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             } else {
                 unsafe {
-                    ecp_nistz256_point_add_affine_nohw(r.as_mut_ptr(), a, b);
+                    ecp_nistz256_point_add_affine_nohw(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             }
         } else {
             prefixed_extern! {
                 unsafe fn p256_point_add_affine(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
-                    b: *const [Limbs; 2],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
+                    b: &[Limbs; 2],
                 );
             }
             let _ = cpu;
             unsafe {
-                p256_point_add_affine(r.as_mut_ptr(), a, b);
+                p256_point_add_affine(r.reborrow_mut(), a, b);
                 r.assume_init()
             }
         }
@@ -234,35 +240,35 @@ pub fn point_double<'r>(
         if #[cfg(target_arch = "x86_64")] {
             prefixed_extern! {
                 unsafe fn ecp_nistz256_point_double_adx(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
                 );
                 unsafe fn ecp_nistz256_point_double_nohw(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
                 );
             }
             if Option::<AdxBmi2>::is_some(&cpu) {
                 unsafe {
-                    ecp_nistz256_point_double_adx(r.as_mut_ptr(), a);
+                    ecp_nistz256_point_double_adx(r.reborrow_mut(), a);
                     r.assume_init()
                 }
             } else {
                 unsafe {
-                    ecp_nistz256_point_double_nohw(r.as_mut_ptr(), a);
+                    ecp_nistz256_point_double_nohw(r.reborrow_mut(), a);
                     r.assume_init()
                 }
             }
         } else {
             prefixed_extern! {
                 unsafe fn p256_point_double(
-                    r: *mut [Limbs; 3],
-                    a: *const [Limbs; 3],
+                    r: Uninit<[Limbs; 3]>,
+                    a: &[Limbs; 3],
                 );
             }
             let _ = cpu;
             unsafe {
-                p256_point_double(r.as_mut_ptr(), a);
+                p256_point_double(r.reborrow_mut(), a);
                 r.assume_init()
             }
         }
@@ -278,42 +284,39 @@ pub fn scalar_mul_mont<'r>(
     cfg_if! {
         if #[cfg(target_arch = "x86_64")] {
             prefixed_extern! {
-                // `r` may alias `a` and/or `b`.
                 unsafe fn ecp_nistz256_ord_mul_mont_adx(
-                    r: *mut Limbs,
-                    a: *const Limbs,
-                    b: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
+                    b: &Limbs,
                 );
-                // `r` may alias `a` and/or `b`.
                 unsafe fn ecp_nistz256_ord_mul_mont_nohw(
-                    r: *mut Limbs,
-                    a: *const Limbs,
-                    b: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
+                    b: &Limbs,
                 );
             }
             if Option::<AdxBmi2>::is_some(&cpu) {
                 unsafe {
-                    ecp_nistz256_ord_mul_mont_adx(r.as_mut_ptr(), a, b);
+                    ecp_nistz256_ord_mul_mont_adx(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             } else {
                 unsafe {
-                    ecp_nistz256_ord_mul_mont_nohw(r.as_mut_ptr(), a, b);
+                    ecp_nistz256_ord_mul_mont_nohw(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             }
         } else {
             prefixed_extern! {
-                // `r` may alias `a` and/or `b`.
                 unsafe fn p256_scalar_mul_mont(
-                    r: *mut Limbs,
-                    a: *const Limbs,
-                    b: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
+                    b: &Limbs,
                 );
             }
             let _ = cpu;
             unsafe {
-                p256_scalar_mul_mont(r.as_mut_ptr(), a, b);
+                p256_scalar_mul_mont(r.reborrow_mut(), a, b);
                 r.assume_init()
             }
         }
@@ -332,38 +335,38 @@ pub fn scalar_sqr_rep_mont<'r>(
         if #[cfg(target_arch = "x86_64")] {
             prefixed_extern! {
                 unsafe fn ecp_nistz256_ord_sqr_mont_adx(
-                    r: *mut Limbs,
-                    a: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
                     rep: NonZero<LeakyWord>,
                 );
                 unsafe fn ecp_nistz256_ord_sqr_mont_nohw(
-                    r: *mut Limbs,
-                    a: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
                     rep: NonZero<LeakyWord>,
                 );
             }
             if Option::<AdxBmi2>::is_some(&cpu) {
                 unsafe {
-                    ecp_nistz256_ord_sqr_mont_adx(r.as_mut_ptr(), a, rep);
+                    ecp_nistz256_ord_sqr_mont_adx(r.reborrow_mut(), a, rep);
                     r.assume_init()
                 }
             } else {
                 unsafe {
-                    ecp_nistz256_ord_sqr_mont_nohw(r.as_mut_ptr(), a, rep);
+                    ecp_nistz256_ord_sqr_mont_nohw(r.reborrow_mut(), a, rep);
                     r.assume_init()
                 }
             }
         } else {
             prefixed_extern! {
                 unsafe fn p256_scalar_sqr_rep_mont(
-                    r: *mut Limbs,
-                    a: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
                     rep: NonZero<LeakyWord>,
                 );
             }
             let _ = cpu;
             unsafe {
-                p256_scalar_sqr_rep_mont(r.as_mut_ptr(), a, rep);
+                p256_scalar_sqr_rep_mont(r.reborrow_mut(), a, rep);
                 r.assume_init()
             }
         }
@@ -379,42 +382,39 @@ pub fn elem_mul_mont<'r>(
     cfg_if! {
         if #[cfg(target_arch = "x86_64")] {
             prefixed_extern! {
-                // `r` may alias `a` and/or `b`.
                 unsafe fn ecp_nistz256_mul_mont_adx(
-                    r: *mut Limbs,
-                    a: *const Limbs,
-                    b: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
+                    b: &Limbs,
                 );
-                // `r` may alias `a` and/or `b`.
                 unsafe fn ecp_nistz256_mul_mont_nohw(
-                    r: *mut Limbs,
-                    a: *const Limbs,
-                    b: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
+                    b: &Limbs,
                 );
             }
             if Option::<AdxBmi2>::is_some(&cpu) {
                 unsafe {
-                    ecp_nistz256_mul_mont_adx(r.as_mut_ptr(), a, b);
+                    ecp_nistz256_mul_mont_adx(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             } else {
                 unsafe {
-                    ecp_nistz256_mul_mont_nohw(r.as_mut_ptr(), a, b);
+                    ecp_nistz256_mul_mont_nohw(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             }
         } else {
             prefixed_extern! {
-                // `r` may alias `a` and/or `b`.
                 unsafe fn p256_mul_mont(
-                    r: *mut Limbs,
-                    a: *const Limbs,
-                    b: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
+                    b: &Limbs,
                 );
             }
             let _ = cpu;
             unsafe {
-                p256_mul_mont(r.as_mut_ptr(), a, b);
+                p256_mul_mont(r.reborrow_mut(), a, b);
                 r.assume_init()
             }
         }
@@ -429,39 +429,36 @@ pub fn elem_sqr_mont<'r>(
     cfg_if! {
         if #[cfg(target_arch = "x86_64")] {
             prefixed_extern! {
-                // `r` may alias `a`.
                 unsafe fn ecp_nistz256_sqr_mont_adx(
-                    r: *mut Limbs,
-                    a: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
                 );
-                // `r` may alias `a`.
                 unsafe fn ecp_nistz256_sqr_mont_nohw(
-                    r: *mut Limbs,
-                    a: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
                 );
             }
             if Option::<AdxBmi2>::is_some(&cpu) {
                 unsafe {
-                    ecp_nistz256_sqr_mont_adx(r.as_mut_ptr(), a);
+                    ecp_nistz256_sqr_mont_adx(r.reborrow_mut(), a);
                     r.assume_init()
                 }
             } else {
                 unsafe {
-                    ecp_nistz256_sqr_mont_nohw(r.as_mut_ptr(), a);
+                    ecp_nistz256_sqr_mont_nohw(r.reborrow_mut(), a);
                     r.assume_init()
                 }
             }
         } else {
             prefixed_extern! {
-                // `r` may alias `a`.
                 unsafe fn p256_sqr_mont(
-                    r: *mut Limbs,
-                    a: *const Limbs,
+                    r: Uninit<Limbs>,
+                    a: &Limbs,
                 );
             }
             let _ = cpu;
             unsafe {
-                p256_sqr_mont(r.as_mut_ptr(), a);
+                p256_sqr_mont(r.reborrow_mut(), a);
                 r.assume_init()
             }
         }
