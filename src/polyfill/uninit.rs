@@ -5,6 +5,7 @@ use core::mem::MaybeUninit;
 /// a function `f` across an output buffer `out` of types `&mut T` or
 /// since the caller can now assume that `f` won't write `MaybeUninit::uninit()`
 /// to `out`.
+#[repr(transparent)]
 pub struct Uninit<'target, T> {
     target: &'target mut MaybeUninit<T>,
 }
@@ -20,15 +21,23 @@ impl<'target, T> From<&'target mut T> for Uninit<'target, T> {
     }
 }
 
+impl<'target, T> From<&'target mut MaybeUninit<T>> for Uninit<'target, T> {
+    fn from(target: &'target mut MaybeUninit<T>) -> Self {
+        Self { target }
+    }
+}
+
 impl<'target, T> Uninit<'target, T> {
-    pub fn as_mut_ptr(&mut self) -> *mut T {
-        self.target.as_mut_ptr()
+    pub fn reborrow_mut(&mut self) -> Uninit<'_, T> {
+        Uninit {
+            target: self.target,
+        }
     }
 
     /// # Safety
     ///
-    /// The target must have been initialized, for example by a write through
-    /// `as_mut_ptr()`.
+    /// The target must have been initialized, for example by a foreign
+    /// function that was passed `reborrow_mut()`.
     pub unsafe fn assume_init(self) -> &'target mut T {
         unsafe { self.target.assume_init_mut() }
     }

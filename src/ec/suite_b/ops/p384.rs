@@ -15,9 +15,9 @@
 use super::{
     PublicModulus,
     elem::{prefix, prefix_chunks, prefix_chunks_mut, prefix_mut},
-    elem_sqr_rep, *,
+    *,
 };
-use crate::ec::p384 as imp;
+use crate::{ec::p384 as imp, polyfill::slots::Storage};
 
 pub static COMMON_OPS: CommonOps = CommonOps {
     num_limbs: elem::NumLimbs::P384,
@@ -62,67 +62,15 @@ pub static PRIVATE_KEY_OPS: PrivateKeyOps = PrivateKeyOps {
     point_add_jacobian_impl: p384_point_add,
 };
 
-fn p384_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
-    // Calculate a**-2 (mod q) == a**(q - 3) (mod q)
-    //
-    // The exponent (q - 3) is:
-    //
-    //    0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe\
-    //      ffffffff0000000000000000fffffffc
-
-    #[inline]
-    fn sqr_rep<const REP: LeakyWord>(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
-        elem_sqr_rep(
-            &COMMON_OPS,
-            a,
-            const { NonZero::new(REP).unwrap() },
-            q.cpu(),
-        )
-    }
-
-    #[inline]
-    fn sqr_mul<const REP: LeakyWord>(q: &Modulus<Q>, a: &Elem<R>, b: &Elem<R>) -> Elem<R> {
-        q.elem_product(&sqr_rep::<REP>(q, a), b)
-    }
-
-    #[inline]
-    fn sqr_mul_acc<const REP: LeakyWord>(q: &Modulus<Q>, acc: &mut Elem<R>, b: &Elem<R>) {
-        *acc = sqr_mul::<REP>(q, acc, b);
-    }
-
-    let b_1 = &a;
-    let b_11 = sqr_mul::<1>(q, b_1, b_1);
-    let b_111 = sqr_mul::<1>(q, &b_11, b_1);
-    let f_11 = sqr_mul::<3>(q, &b_111, &b_111);
-    let fff = sqr_mul::<6>(q, &f_11, &f_11);
-    let fff_111 = sqr_mul::<3>(q, &fff, &b_111);
-    let fffffff_11 = sqr_mul::<15>(q, &fff_111, &fff_111);
-
-    let fffffffffffffff = sqr_mul::<30>(q, &fffffff_11, &fffffff_11);
-
-    let ffffffffffffffffffffffffffffff = sqr_mul::<60>(q, &fffffffffffffff, &fffffffffffffff);
-
-    // ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
-    let mut acc = sqr_mul::<120>(
-        q,
-        &ffffffffffffffffffffffffffffff,
-        &ffffffffffffffffffffffffffffff,
+fn p384_elem_inv_squared(_q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
+    let mut storage = Storage::new();
+    let mut r = Elem::zero();
+    let _ = imp::elem_inv_squared_mont(
+        prefix_mut(&mut r.limbs).into(),
+        &mut storage,
+        prefix(&a.limbs),
     );
-
-    // fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff_111
-    sqr_mul_acc::<15>(q, &mut acc, &fff_111);
-
-    // fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff
-    sqr_mul_acc::<{ 1 + 30 }>(q, &mut acc, &fffffff_11);
-    sqr_mul_acc::<2>(q, &mut acc, &b_11);
-
-    // fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff
-    // 0000000000000000fffffff_11
-    sqr_mul_acc::<{ 64 + 30 }>(q, &mut acc, &fffffff_11);
-
-    // fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff
-    // 0000000000000000fffffffc
-    q.elem_squared(&q.elem_squared(&acc))
+    r
 }
 
 fn p384_point_mul_base_impl(a: &Scalar, cpu: cpu::Features) -> Point {
@@ -177,118 +125,14 @@ pub static PRIVATE_SCALAR_OPS: PrivateScalarOps = PrivateScalarOps {
     scalar_inv_to_mont: p384_scalar_inv_to_mont,
 };
 
-fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
-    // Calculate the modular inverse of scalar |a| using Fermat's Little
-    // Theorem:
-    //
-    //    a**-1 (mod n) == a**(n - 2) (mod n)
-    //
-    // The exponent (n - 2) is:
-    //
-    //    0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf\
-    //      581a0db248b0a77aecec196accc52971
-
-    #[inline]
-    fn mul(a: &Scalar<R>, b: &Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
-        mul_mont(p384_scalar_mul_mont, a, b, cpu)
-    }
-
-    #[inline]
-    fn sqr(a: &Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
-        sqr_rep::<1>(a, cpu)
-    }
-
-    #[inline]
-    fn sqr_rep<const REP: LeakyWord>(a: &Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
-        scalar_sqr_rep(a, const { NonZero::new(REP).unwrap() }, cpu)
-    }
-
-    #[inline]
-    fn sqr_mul<const REP: LeakyWord>(
-        a: &Scalar<R>,
-        b: &Scalar<R>,
-        cpu: cpu::Features,
-    ) -> Scalar<R> {
-        mul(&sqr_rep::<REP>(a, cpu), b, cpu)
-    }
-
-    #[inline]
-    fn sqr_mul_acc<const REP: LeakyWord>(acc: &mut Scalar<R>, b: &Scalar<R>, cpu: cpu::Features) {
-        *acc = sqr_mul::<REP>(acc, b, cpu);
-    }
-
-    let b_1 = &a;
-
-    let b_10 = sqr(b_1, cpu); // 2
-    let b_100 = sqr(&b_10, cpu); // 4
-    let b_101 = mul(b_1, &b_100, cpu); // 5
-    let b_111 = mul(&b_101, &b_10, cpu); // 7
-    let b_1001 = mul(&b_111, &b_10, cpu); // 9
-    let b_1011 = mul(&b_1001, &b_10, cpu); // 11
-    let b_1101 = mul(&b_1011, &b_10, cpu); // 13
-    let b_10110 = sqr(&b_1011, cpu); // 22
-    let b_10111 = mul(&b_10110, b_1, cpu); // 23 = 22 + 1
-    let b_11001 = mul(&b_10111, &b_10, cpu); // 25 = 23 + 2
-    let b_11011 = mul(&b_11001, &b_10, cpu); // 27 = 25 + 2
-    let b_110001 = mul(&b_11011, &b_10110, cpu); // 49
-
-    // ffffffffffffffffffffffffffffffffffffffffffffffff
-    let x6 = sqr_mul::<1>(&b_11001, &b_1101, cpu); // 63
-    let x12 = sqr_mul::<6>(&x6, &x6, cpu);
-    let x24 = sqr_mul::<12>(&x12, &x12, cpu);
-    let x48 = sqr_mul::<24>(&x24, &x24, cpu);
-    let x96 = sqr_mul::<48>(&x48, &x48, cpu);
-    let mut acc = sqr_mul::<96>(&x96, &x96, cpu);
-
-    // The rest of the exponent, in binary, is:
-    //
-    //    1100011101100011010011011000000111110100001101110010110111011111
-    //    0101100000011010000011011011001001001000101100001010011101111010
-    //    1110110011101100000110010110101011001100110001010010100101110001
-
-    sqr_mul_acc::<{ 0 + 6 }>(&mut acc, &b_110001, cpu);
-    sqr_mul_acc::<{ 0 + 5 }>(&mut acc, &b_11011, cpu);
-    sqr_mul_acc::<{ 3 + 4 }>(&mut acc, &b_1101, cpu);
-    sqr_mul_acc::<{ 2 + 5 }>(&mut acc, &b_11011, cpu);
-    sqr_mul_acc::<{ 6 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<4>(&mut acc, &b_1101, cpu);
-    sqr_mul_acc::<{ 4 + 5 }>(&mut acc, &b_11011, cpu);
-    sqr_mul_acc::<4>(&mut acc, &b_1001, cpu);
-    sqr_mul_acc::<{ 1 + 5 }>(&mut acc, &b_11011, cpu);
-    sqr_mul_acc::<4>(&mut acc, &b_1011, cpu);
-    sqr_mul_acc::<3>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<{ 1 + 4 }>(&mut acc, &b_1011, cpu);
-    sqr_mul_acc::<{ 6 + 4 }>(&mut acc, &b_1101, cpu);
-    sqr_mul_acc::<{ 5 + 5 }>(&mut acc, &b_11011, cpu);
-    sqr_mul_acc::<{ 1 + 5 }>(&mut acc, &b_11001, cpu);
-    sqr_mul_acc::<{ 2 + 4 }>(&mut acc, &b_1001, cpu);
-    sqr_mul_acc::<{ 3 + 4 }>(&mut acc, &b_1011, cpu);
-    sqr_mul_acc::<{ 4 + 3 }>(&mut acc, &b_101, cpu);
-    sqr_mul_acc::<{ 2 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<{ 1 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<{ 0 + 3 }>(&mut acc, &b_101, cpu);
-    sqr_mul_acc::<{ 1 + 3 }>(&mut acc, &b_111, cpu);
-    sqr_mul_acc::<{ 1 + 5 }>(&mut acc, &b_11001, cpu);
-    sqr_mul_acc::<{ 0 + 5 }>(&mut acc, &b_11011, cpu);
-    sqr_mul_acc::<{ 5 + 5 }>(&mut acc, &b_11001, cpu);
-    sqr_mul_acc::<{ 1 + 4 }>(&mut acc, &b_1101, cpu);
-    sqr_mul_acc::<{ 1 + 4 }>(&mut acc, &b_1011, cpu);
-    sqr_mul_acc::<{ 2 + 5 }>(&mut acc, &b_11001, cpu);
-    sqr_mul_acc::<{ 0 + 1 }>(&mut acc, b_1, cpu);
-    sqr_mul_acc::<{ 3 + 3 }>(&mut acc, &b_101, cpu);
-    sqr_mul_acc::<{ 2 + 3 }>(&mut acc, &b_101, cpu);
-    sqr_mul_acc::<{ 2 + 5 }>(&mut acc, &b_10111, cpu);
-    sqr_mul_acc::<{ 3 + 1 }>(&mut acc, b_1, cpu);
-
-    acc
-}
-
-// Returns `a` squared `rep` times.
-fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, cpu: cpu::Features) -> Scalar<R> {
-    let mut r = mul_mont(p384_scalar_mul_mont, a, a, cpu);
-    for _ in 1..rep.get() {
-        r = mul_mont(p384_scalar_mul_mont, &r, &r, cpu);
-    }
+fn p384_scalar_inv_to_mont(a: Scalar<R>, _cpu: cpu::Features) -> Scalar<R> {
+    let mut storage = Storage::new();
+    let mut r = Scalar::zero();
+    let _ = imp::scalar_inv_mont(
+        prefix_mut(&mut r.limbs).into(),
+        &mut storage,
+        prefix(&a.limbs),
+    );
     r
 }
 
