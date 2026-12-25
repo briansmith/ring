@@ -32,14 +32,14 @@ pub fn point_mul<'r>(
 ) -> &'r mut [Limbs; 3] {
     prefixed_extern! {
         unsafe fn p384_point_mul(
-            r: *mut [Limbs; 3],
-            p_scalar: *const Limbs,
-            p_x: *const Limbs,
-            p_y: *const Limbs,
+            r: Uninit<[Limbs; 3]>,
+            p_scalar: &Limbs,
+            p_x: &Limbs,
+            p_y: &Limbs,
         );
     }
     unsafe {
-        p384_point_mul(r.as_mut_ptr(), p_scalar, p_x, p_y);
+        p384_point_mul(r.reborrow_mut(), p_scalar, p_x, p_y);
         r.assume_init()
     }
 }
@@ -51,13 +51,13 @@ pub fn point_add<'r>(
 ) -> &'r mut [Limbs; 3] {
     prefixed_extern! {
         unsafe fn p384_point_add(
-            r: *mut [Limbs; 3],
-            a: *const [Limbs; 3],
-            b: *const [Limbs; 3],
+            r: Uninit<[Limbs; 3]>,
+            a: &[Limbs; 3],
+            b: &[Limbs; 3],
         );
     }
     unsafe {
-        p384_point_add(r.as_mut_ptr(), a, b);
+        p384_point_add(r.reborrow_mut(), a, b);
         r.assume_init()
     }
 }
@@ -65,32 +65,30 @@ pub fn point_add<'r>(
 #[cfg(test)]
 pub fn point_double<'r>(mut r: Uninit<'r, [Limbs; 3]>, a: &[Limbs; 3]) -> &'r mut [Limbs; 3] {
     prefixed_extern! {
-        unsafe fn p384_point_double(r: *mut [Limbs; 3], a: *const [Limbs; 3]);
+        unsafe fn p384_point_double(r: Uninit<[Limbs; 3]>, a: &[Limbs; 3]);
     }
     unsafe {
-        p384_point_double(r.as_mut_ptr(), a);
+        p384_point_double(r.reborrow_mut(), a);
         r.assume_init()
     }
 }
 
 pub fn scalar_mul_mont<'r>(mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
     prefixed_extern! {
-        // `r` may alias `a` and/or `b`.
-        unsafe fn p384_scalar_mul_mont(r: *mut Limbs, a: *const Limbs, b: *const Limbs);
+        unsafe fn p384_scalar_mul_mont(r: Uninit<Limbs>, a: &Limbs, b: &Limbs);
     }
     unsafe {
-        p384_scalar_mul_mont(r.as_mut_ptr(), a, b);
+        p384_scalar_mul_mont(r.reborrow_mut(), a, b);
         r.assume_init()
     }
 }
 
 pub fn elem_mul_mont<'r>(mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
     prefixed_extern! {
-        // `r` may alias `a` and/or `b`.
-        unsafe fn p384_elem_mul_mont(r: *mut Limbs, a: *const Limbs, b: *const Limbs);
+        unsafe fn p384_elem_mul_mont(r: Uninit<Limbs>, a: &Limbs, b: &Limbs);
     }
     unsafe {
-        p384_elem_mul_mont(r.as_mut_ptr(), a, b);
+        p384_elem_mul_mont(r.reborrow_mut(), a, b);
         r.assume_init()
     }
 }
