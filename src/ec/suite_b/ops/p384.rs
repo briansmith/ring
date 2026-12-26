@@ -17,7 +17,7 @@ use super::{
     elem::{prefix, prefix_chunks, prefix_chunks_mut, prefix_mut},
     elem_sqr_rep, *,
 };
-use crate::ec::p384 as imp;
+use crate::ec::{modulus::Modulus as _, p384 as imp};
 
 pub static COMMON_OPS: CommonOps = CommonOps {
     num_limbs: elem::NumLimbs::P384,
@@ -294,19 +294,19 @@ fn scalar_sqr_rep(a: &Scalar<R>, rep: NonZero<LeakyWord>, cpu: cpu::Features) ->
 
 fn p384_elem_mul_mont(a: &elem::Limbs, b: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::elem_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b));
+    let _ = imp::Q.mul(prefix_mut(&mut r).into(), prefix(a), prefix(b));
     r
 }
 
 fn p384_elem_sqr_mont(a: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::elem_sqr_mont(prefix_mut(&mut r).into(), prefix(a));
+    let _ = imp::Q.sqr(prefix_mut(&mut r).into(), prefix(a));
     r
 }
 
 fn p384_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::scalar_mul_mont(prefix_mut(&mut r).into(), prefix(a), prefix(b));
+    let _ = imp::N.mul(prefix_mut(&mut r).into(), prefix(a), prefix(b));
     r
 }
 
