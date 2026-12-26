@@ -241,13 +241,10 @@ impl<'l, M> MutAmm<'l, M> {
         buf.unfilled()
             .write_repeat(Limb::from(limb::ZERO), num_limbs.get() - 1)?;
         let one = buf.into_filled_mut();
-        let _: &[Limb] = limbs_mul_mont(
-            (InOut(&mut *limbs), &*one),
-            m.limbs(),
-            m.n0(),
-            m.cpu_features(),
-        )
-        .unwrap_or_else(unwrap_impossible_limb_slice_error);
+        let _: &[Limb] = m
+            .as_modulus()
+            .mul_mont((InOut(&mut *limbs), &*one))
+            .unwrap_or_else(unwrap_impossible_limb_slice_error);
         Ok(Mut::assume_in_range_and_encoded_less_safe(limbs))
     }
 }
@@ -319,13 +316,10 @@ impl<'l, M, E> Mut<'l, M, E> {
         (E, BE): ProductEncoding,
     {
         let in_out = self.limbs;
-        let _: &[Limb] = limbs_mul_mont(
-            (InOut(&mut *in_out), b.limbs),
-            m.limbs(),
-            m.n0(),
-            m.cpu_features(),
-        )
-        .unwrap_or_else(unwrap_impossible_limb_slice_error);
+        let _: &[Limb] = m
+            .as_modulus()
+            .mul_mont((InOut(&mut *in_out), b.limbs))
+            .unwrap_or_else(unwrap_impossible_limb_slice_error);
         Mut::assume_in_range_and_encoded_less_safe(in_out)
     }
 
@@ -335,7 +329,9 @@ impl<'l, M, E> Mut<'l, M, E> {
         (E, E): ProductEncoding,
     {
         let in_out = self.limbs;
-        let _: &[Limb] = limbs_square_mont(&mut *in_out, m.limbs(), m.n0(), m.cpu_features())
+        let _: &[Limb] = m
+            .as_modulus()
+            .sqr_mont(&mut *in_out)
             .unwrap_or_else(unwrap_impossible_limb_slice_error);
         Mut::assume_in_range_and_encoded_less_safe(in_out)
     }
@@ -371,12 +367,7 @@ impl<M, E> Ref<'_, M, E> {
     where
         (E, BE): ProductEncoding,
     {
-        let r = limbs_mul_mont(
-            (r, self.limbs, b.limbs),
-            m.limbs(),
-            m.n0(),
-            m.cpu_features(),
-        )?;
+        let r = m.as_modulus().mul_mont((r, self.limbs, b.limbs))?;
         Ok(Mut::assume_in_range_and_encoded_less_safe(r))
     }
 
@@ -389,7 +380,7 @@ impl<M, E> Ref<'_, M, E> {
     where
         (E, E): ProductEncoding,
     {
-        let r = limbs_square_mont((r, self.limbs), m.limbs(), m.n0(), m.cpu_features())?;
+        let r = m.as_modulus().sqr_mont((r, self.limbs))?;
         Ok(Mut::assume_in_range_and_encoded_less_safe(r))
     }
 }

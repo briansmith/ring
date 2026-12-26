@@ -17,7 +17,7 @@ use crate::polyfill::prelude::*;
 
 use super::{
     super::{
-        super::montgomery::{RR, RRR, Unencoded},
+        super::montgomery::{self, Cpu, RR, RRR, Unencoded},
         MAX_LIMBS, N0, One, PublicModulus, elem,
         modulus::value::Value,
         unwrap_impossible_limb_slice_error,
@@ -263,7 +263,10 @@ const MONT_PREFIX_LEN: usize = N0::LIMBS_USED + 1;
 
 mod base {
     use super::*;
-    use crate::arithmetic::{LimbSliceError, MIN_LIMBS};
+    use crate::{
+        arithmetic::{LimbSliceError, MIN_LIMBS},
+        cpu::GetFeature as _,
+    };
 
     pub struct Mont<'a, M> {
         // Safety Invariant: Contains `N0::LIMBS_USED` limbs containing the
@@ -291,7 +294,7 @@ mod base {
         // to align it to 128 bits.
         storage: &'a [Limb],
         pub(super) m: PhantomData<M>,
-        pub(super) cpu_features: cpu::Features,
+        pub(super) cpu: Option<Cpu>,
     }
 
     impl<'a, M> Mont<'a, M> {
@@ -320,7 +323,7 @@ mod base {
             Ok(Mont {
                 storage,
                 m: PhantomData,
-                cpu_features: cpu,
+                cpu: cpu.get_feature(),
             })
         }
 
@@ -355,8 +358,19 @@ impl<M> Mont<'_, M> {
         NonZero::new(self.limbs().len()).unwrap_or_else(|| unreachable!())
     }
 
+    /// The modulus as the type that implements the arithmetic.
     #[inline]
-    pub(crate) fn cpu_features(&self) -> cpu::Features {
-        self.cpu_features
+    pub(in super::super) fn as_modulus(&self) -> montgomery::Modulus<'_> {
+        montgomery::Modulus {
+            n: self.limbs(),
+            n0: self.n0(),
+            cpu: self.cpu,
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline]
+    pub(in super::super) fn cpu(&self) -> Option<Cpu> {
+        self.cpu
     }
 }

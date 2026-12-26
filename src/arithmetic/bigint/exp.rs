@@ -228,24 +228,16 @@ fn elem_exp_consttime_inner<'out, N, M, const STORAGE_LIMBS: usize>(
                 gather5, mul_mont_gather5_amm, mul_mont5, power5_amm, sqr_mont5,
             },
             limbs512::scatter::scatter5,
-            montgomery::{N0, RInverse},
+            montgomery::{Cpu, N0, RInverse},
         },
         elem::MutAmm,
         unwrap_impossible_limb_slice_error,
     };
-    use crate::{
-        cpu::{
-            GetFeature as _,
-            intel::{Adx, Bmi2},
-        },
-        polyfill::sliceutil::as_chunks_exact,
-        window5::LeakyWindow5,
-    };
+    use crate::{polyfill::sliceutil::as_chunks_exact, window5::LeakyWindow5};
 
     let n0 = m.n0();
 
-    let cpu2 = m.cpu_features().get_feature();
-    let cpu3 = m.cpu_features().get_feature();
+    let cpu = m.cpu();
 
     let m_len = m.num_limbs();
     if base_mod_n.num_limbs() != 2 * m_len.get() {
@@ -307,7 +299,7 @@ fn elem_exp_consttime_inner<'out, N, M, const STORAGE_LIMBS: usize>(
         oneRRR.leak_limbs_less_safe(),
         m_cached,
         n0,
-        cpu2,
+        cpu,
     )?;
 
     // Fill in all the powers of 2 of `acc` into the table using only squaring and without any
@@ -318,7 +310,7 @@ fn elem_exp_consttime_inner<'out, N, M, const STORAGE_LIMBS: usize>(
         m_cached: &[[Limb; 8]],
         n0: N0<'_>,
         mut i: LeakyWindow5,
-        cpu: Option<(Adx, Bmi2)>,
+        cpu: Option<Cpu>,
     ) -> Result<(), LimbSliceError> {
         loop {
             scatter5(acc, table, i)?;
@@ -341,7 +333,7 @@ fn elem_exp_consttime_inner<'out, N, M, const STORAGE_LIMBS: usize>(
     let acc = acc.write_copy_of_slice_exact(base_cached)?;
 
     // Fill in entries 1, 2, 4, 8, 16.
-    scatter_powers_of_2(table, acc, m_cached, n0, LeakyWindow5::_1, cpu2)?;
+    scatter_powers_of_2(table, acc, m_cached, n0, LeakyWindow5::_1, cpu)?;
     // Fill in entries 3, 6, 12, 24; 5, 10, 20, 30; 7, 14, 28; 9, 18; 11, 22; 13, 26; 15, 30;
     // 17; 19; 21; 23; 25; 27; 29; 31.
     for i in LeakyWindow5::range().skip(3).step_by(2) {
@@ -350,8 +342,8 @@ fn elem_exp_consttime_inner<'out, N, M, const STORAGE_LIMBS: usize>(
             unreachable!()
         }));
         // SAFETY: Entry `power` was previously written; see the comments above.
-        unsafe { mul_mont_gather5_amm(acc, base_cached, table, m_cached, n0, power, cpu3) }?;
-        scatter_powers_of_2(table, acc, m_cached, n0, i, cpu2)?;
+        unsafe { mul_mont_gather5_amm(acc, base_cached, table, m_cached, n0, power, cpu) }?;
+        scatter_powers_of_2(table, acc, m_cached, n0, i, cpu)?;
     }
     let table = Uninit::from(table.as_flattened_mut());
     let table = unsafe { table.assume_init() };
@@ -364,7 +356,7 @@ fn elem_exp_consttime_inner<'out, N, M, const STORAGE_LIMBS: usize>(
             acc
         },
         |acc, window| {
-            power5_amm(acc, table, m_cached, n0, window, cpu3)
+            power5_amm(acc, table, m_cached, n0, window, cpu)
                 .unwrap_or_else(unwrap_impossible_limb_slice_error);
             acc
         },
