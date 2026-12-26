@@ -15,11 +15,14 @@
 //! Elements and scalars are fully reduced. Points are (X, Y, Z) in Jacobian
 //! coordinates, Montgomery-encoded, with Z == 0 for the point at infinity.
 
-use super::modulus::Modulus;
+use super::modulus::{FieldOrder, GroupOrder, Modulus};
 use crate::{
     bb::LeakyWord,
     limb::{LIMB_BITS, Limb},
-    polyfill::uninit::Uninit,
+    polyfill::{
+        slots::{Slot, Storage},
+        uninit::Uninit,
+    },
 };
 use cfg_if::cfg_if;
 use core::num::NonZero;
@@ -283,6 +286,9 @@ pub struct N(pub Option<CpuMul>);
 impl Modulus for N {
     type Limbs = Limbs;
 
+    // Not inlined where it dispatches on `cpu`, so that a caller with many calls
+    // doesn't get a copy of itself for each case.
+    #[cfg_attr(target_arch = "x86_64", inline(never))]
     fn mul<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
         let Self(cpu) = self;
         cfg_if! {
@@ -331,10 +337,25 @@ impl Modulus for N {
     fn sqr<'r>(self, r: Uninit<'r, Limbs>, a: &Limbs) -> &'r mut Limbs {
         self.sqr_repeated(r, a, NonZero::<LeakyWord>::MIN)
     }
+
+    // There is a dedicated function for this, which needs only one slot.
+    #[inline]
+    fn sqr_rep_<'s>(
+        self,
+        tmp: &'s mut [Slot<Limbs>; 2],
+        a: &Limbs,
+        rep: NonZero<LeakyWord>,
+    ) -> &'s Limbs {
+        let [r, _] = tmp;
+        self.sqr_repeated(r.uninit(), a, rep)
+    }
 }
 
 impl N {
     /// Writes `a` squared `rep` times.
+    // Not inlined where it dispatches on `cpu`, so that a caller with many calls
+    // doesn't get a copy of itself for each case.
+    #[cfg_attr(target_arch = "x86_64", inline(never))]
     pub fn sqr_repeated<'r>(
         self,
         mut r: Uninit<'r, Limbs>,
@@ -386,6 +407,97 @@ impl N {
     }
 }
 
+impl GroupOrder for N {
+    type InvStorage = Storage<Limbs, 15>;
+
+    fn inv<'s>(self, storage: &'s mut Self::InvStorage, a: &Limbs) -> &'s Limbs {
+        // Calculate the modular inverse of scalar |a| using Fermat's Little
+        // Theorem:
+        //
+        //    a**-1 (mod n) == a**(n - 2) (mod n)
+        //
+        // The exponent (n - 2) is:
+        //
+        //    0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63254f
+
+        let n = self;
+
+        let [
+            s_0,
+            s_1,
+            s_2,
+            s_3,
+            s_4,
+            s_5,
+            s_6,
+            s_7,
+            s_8,
+            s_9,
+            s_10,
+            s_11,
+            s_12,
+            t @ ..,
+        ] = storage.slots();
+
+        let b_1 = a;
+
+        let b_10 = n.sqr(s_0.uninit(), b_1); // 2
+        let b_100 = n.sqr(s_1.uninit(), b_10); // 4
+        let b_101 = n.mul(s_2.uninit(), b_100, b_1); // 5
+        let b_111 = n.mul(s_3.uninit(), b_101, b_10); // 7
+
+        let b_1000 = n.sqr(s_0.uninit(), b_100); // 8
+        let b_10000 = n.sqr(s_4.uninit(), b_1000); // 16
+        let b_100000 = n.sqr(s_0.uninit(), b_10000); // 32
+
+        let b_100111 = n.mul(s_4.uninit(), b_111, b_100000); // 39 = 7 + 32
+        let b_101011 = n.mul(s_5.uninit(), b_100, b_100111); // 43 = 4 + 39
+        let b_101111 = n.mul(s_6.uninit(), b_100, b_101011); // 47 = 4 + 43
+        let b_1001111 = n.mul(s_1.uninit(), b_100000, b_101111); // 79 = 32 + 47
+        let b_86 = n.sqr(s_7.uninit(), b_101011); // 86 = 43 * 2
+        let b_1011011 = n.mul(s_8.uninit(), b_101, b_86); // 91 = 5 + 86
+        let b_92 = n.mul(s_7.uninit(), b_1, b_1011011); // 92 = 1 + 91
+        let b_1100011 = n.mul(s_9.uninit(), b_111, b_92); // 99 = 7 + 92
+        let b_10111111 = n.mul(s_10.uninit(), b_92, b_1100011); // 191 = 92 + 99
+        let b_11011111 = n.mul(s_7.uninit(), b_100000, b_10111111); // 223 = 32 + 191
+
+        let ff = n.mul(s_11.uninit(), b_100000, b_11011111); // 255 = 32 + 223
+        let ffff = n.sqr_mul::<{ 0 + 8 }>(s_0, t, ff, ff);
+        let ffffffff = n.sqr_mul::<{ 0 + 16 }>(s_11, t, ffff, ffff);
+
+        // ffffffff00000000ffffffff
+        let acc = n.sqr_mul::<{ 32 + 32 }>(s_0, t, ffffffff, ffffffff);
+
+        // ffffffff00000000ffffffffffffffff
+        let acc = n.sqr_mul::<{ 0 + 32 }>(s_12, t, acc, ffffffff);
+
+        // The rest of the exponent, in binary, is:
+        //
+        //    1011110011100110111110101010110110100111000101111001111010000100
+        //    1111001110111001110010101100001011111100011000110010010101001111
+
+        let acc = n.sqr_mul::<6>(s_0, t, acc, b_101111);
+        let acc = n.sqr_mul::<{ 2 + 3 }>(s_11, t, acc, b_111);
+        let acc = n.sqr_mul::<{ 2 + 8 }>(s_0, t, acc, b_11011111);
+        let acc = n.sqr_mul::<{ 1 + 3 }>(s_7, t, acc, b_101);
+        let acc = n.sqr_mul::<{ 1 + 7 }>(s_0, t, acc, b_1011011);
+        let acc = n.sqr_mul::<{ 1 + 6 }>(s_7, t, acc, b_100111);
+        let acc = n.sqr_mul::<{ 3 + 6 }>(s_0, t, acc, b_101111);
+        let acc = n.sqr_mul::<{ 2 + 3 }>(s_4, t, acc, b_111);
+        let acc = n.sqr_mul::<3>(s_0, t, acc, b_101);
+        let acc = n.sqr_mul::<{ 4 + 7 }>(s_4, t, acc, b_1001111);
+        let acc = n.sqr_mul::<{ 2 + 3 }>(s_0, t, acc, b_111);
+        let acc = n.sqr_mul::<{ 1 + 3 }>(s_4, t, acc, b_111);
+        let acc = n.sqr_mul::<{ 2 + 3 }>(s_0, t, acc, b_111);
+        let acc = n.sqr_mul::<{ 2 + 6 }>(s_3, t, acc, b_101011);
+        let acc = n.sqr_mul::<{ 4 + 8 }>(s_0, t, acc, b_10111111);
+        let acc = n.sqr_mul::<{ 3 + 7 }>(s_3, t, acc, b_1100011);
+        let acc = n.sqr_mul::<{ 2 + 1 }>(s_0, t, acc, b_1);
+        let acc = n.sqr_mul::<{ 2 + 3 }>(s_3, t, acc, b_101);
+        n.sqr_mul::<{ 1 + 7 }>(s_4, t, acc, b_1001111)
+    }
+}
+
 /// The field order, with the CPU features to use.
 #[derive(Clone, Copy)]
 pub struct Q(pub Option<CpuMul>);
@@ -393,6 +505,9 @@ pub struct Q(pub Option<CpuMul>);
 impl Modulus for Q {
     type Limbs = Limbs;
 
+    // Not inlined where it dispatches on `cpu`, so that a caller with many calls
+    // doesn't get a copy of itself for each case.
+    #[cfg_attr(target_arch = "x86_64", inline(never))]
     fn mul<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
         let Self(cpu) = self;
         cfg_if! {
@@ -437,6 +552,9 @@ impl Modulus for Q {
         }
     }
 
+    // Not inlined where it dispatches on `cpu`, so that a caller with many calls
+    // doesn't get a copy of itself for each case.
+    #[cfg_attr(target_arch = "x86_64", inline(never))]
     fn sqr<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs) -> &'r mut Limbs {
         let Self(cpu) = self;
         cfg_if! {
@@ -476,5 +594,45 @@ impl Modulus for Q {
                 }
             }
         }
+    }
+}
+
+impl FieldOrder for Q {
+    type InvStorage = Storage<Limbs, 6>;
+
+    fn inv_squared<'s>(self, storage: &'s mut Self::InvStorage, a: &Limbs) -> &'s Limbs {
+        // Calculate a**-2 (mod q) == a**(q - 3) (mod q)
+        //
+        // The exponent (q - 3) is:
+        //
+        //    0xffffffff00000001000000000000000000000000fffffffffffffffffffffffc
+
+        let q = self;
+
+        let [s_0, s_1, s_2, s_3, t @ ..] = storage.slots();
+
+        let b_1 = a;
+        let b_11 = q.sqr_mul::<1>(s_0, t, b_1, b_1);
+        let b_111 = q.sqr_mul::<1>(s_1, t, b_11, b_1);
+        let f_11 = q.sqr_mul::<3>(s_2, t, b_111, b_111);
+        let fff = q.sqr_mul::<6>(s_3, t, f_11, f_11);
+        let fff_111 = q.sqr_mul::<3>(s_2, t, fff, b_111);
+        let fffffff_11 = q.sqr_mul::<15>(s_1, t, fff_111, fff_111);
+        let ffffffff = q.sqr_mul::<2>(s_2, t, fffffff_11, b_11);
+
+        // ffffffff00000001
+        let acc = q.sqr_mul::<{ 31 + 1 }>(s_0, t, ffffffff, b_1);
+
+        // ffffffff00000001000000000000000000000000ffffffff
+        let acc = q.sqr_mul::<{ 96 + 32 }>(s_3, t, acc, ffffffff);
+
+        // ffffffff00000001000000000000000000000000ffffffffffffffff
+        let acc = q.sqr_mul::<32>(s_0, t, acc, ffffffff);
+
+        // ffffffff00000001000000000000000000000000fffffffffffffffffffffff_11
+        let acc = q.sqr_mul::<30>(s_2, t, acc, fffffff_11);
+
+        // ffffffff00000001000000000000000000000000fffffffffffffffffffffffc
+        q.sqr_rep::<2>(t, acc)
     }
 }
