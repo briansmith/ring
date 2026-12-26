@@ -18,6 +18,7 @@ use super::{
     *,
 };
 use crate::{
+    cpu::GetFeature as _,
     ec::modulus::{FieldOrder as _, GroupOrder as _, Modulus as _},
     ec::p384 as imp,
     polyfill::slots::Storage,
@@ -66,10 +67,11 @@ pub static PRIVATE_KEY_OPS: PrivateKeyOps = PrivateKeyOps {
     point_add_jacobian_impl: p384_point_add,
 };
 
-fn p384_elem_inv_squared(_q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
+fn p384_elem_inv_squared(q: &Modulus<Q>, a: &Elem<R>) -> Elem<R> {
     let mut storage = Storage::new();
     let mut r = Elem::zero();
-    *prefix_mut(&mut r.limbs) = *imp::Q.inv_squared(&mut storage, prefix(&a.limbs));
+    *prefix_mut(&mut r.limbs) =
+        *imp::Q(q.cpu().get_feature()).inv_squared(&mut storage, prefix(&a.limbs));
     r
 }
 
@@ -125,28 +127,28 @@ pub static PRIVATE_SCALAR_OPS: PrivateScalarOps = PrivateScalarOps {
     scalar_inv_to_mont: p384_scalar_inv_to_mont,
 };
 
-fn p384_scalar_inv_to_mont(a: Scalar<R>, _cpu: cpu::Features) -> Scalar<R> {
+fn p384_scalar_inv_to_mont(a: Scalar<R>, cpu: cpu::Features) -> Scalar<R> {
     let mut storage = Storage::new();
     let mut r = Scalar::zero();
-    *prefix_mut(&mut r.limbs) = *imp::N.inv(&mut storage, prefix(&a.limbs));
+    *prefix_mut(&mut r.limbs) = *imp::N(cpu.get_feature()).inv(&mut storage, prefix(&a.limbs));
     r
 }
 
-fn p384_elem_mul_mont(a: &elem::Limbs, b: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
+fn p384_elem_mul_mont(a: &elem::Limbs, b: &elem::Limbs, cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::Q.mul(prefix_mut(&mut r).into(), prefix(a), prefix(b));
+    let _ = imp::Q(cpu.get_feature()).mul(prefix_mut(&mut r).into(), prefix(a), prefix(b));
     r
 }
 
-fn p384_elem_sqr_mont(a: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
+fn p384_elem_sqr_mont(a: &elem::Limbs, cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::Q.sqr(prefix_mut(&mut r).into(), prefix(a));
+    let _ = imp::Q(cpu.get_feature()).sqr(prefix_mut(&mut r).into(), prefix(a));
     r
 }
 
-fn p384_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs, _cpu: cpu::Features) -> elem::Limbs {
+fn p384_scalar_mul_mont(a: &elem::Limbs, b: &elem::Limbs, cpu: cpu::Features) -> elem::Limbs {
     let mut r = [0; elem::NumLimbs::MAX];
-    let _ = imp::N.mul(prefix_mut(&mut r).into(), prefix(a), prefix(b));
+    let _ = imp::N(cpu.get_feature()).mul(prefix_mut(&mut r).into(), prefix(a), prefix(b));
     r
 }
 

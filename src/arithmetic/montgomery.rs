@@ -281,3 +281,86 @@ pub(super) fn limbs_from_mont_in_place<'o>(
     .map_err(|_| LenMismatchError::new(r_len))?;
     Ok(unsafe { r.assume_init() })
 }
+
+/// A modulus that is known at compile time, with its `n0`.
+pub(crate) struct ConstModulus<const N: usize> {
+    n: [Limb; N],
+    n0: super::limbs::n0::Limbs,
+}
+
+impl<const N: usize> ConstModulus<N> {
+    /// Returns `None` if `n` is even. Use this in a `static` initializer so that
+    /// that is checked, and `n0` is computed, at compile time.
+    pub const fn new(n: [Limb; N]) -> Option<Self> {
+        const {
+            assert!(N >= MIN_LIMBS);
+            assert!(N <= super::MAX_LIMBS);
+            assert!(MIN_LIMBS >= super::limbs::n0::LIMBS_USED);
+        }
+        let Some((n_lo, _)) = n.split_first_chunk() else {
+            // Unreachable because `n` has at least `MIN_LIMBS` limbs.
+            unreachable!()
+        };
+        if n_lo[0] % 2 == 0 {
+            return None;
+        }
+        let n0 = super::limbs::n0::n0_assuming_odd(n_lo);
+        Some(Self { n, n0 })
+    }
+
+    /// r = a * b / R (mod n).
+    #[inline]
+    pub fn mul_mont<'r>(
+        &self,
+        r: crate::polyfill::uninit::Uninit<'r, [Limb; N]>,
+        a: &[Limb; N],
+        b: &[Limb; N],
+        cpu: Option<Cpu>,
+    ) -> &'r mut [Limb; N] {
+        Self::array(
+            self.as_modulus(cpu)
+                .mul_mont((r.into(), a.as_slice(), b.as_slice())),
+        )
+    }
+
+    /// r = a**2 / R (mod n).
+    #[inline]
+    pub fn sqr_mont<'r>(
+        &self,
+        r: crate::polyfill::uninit::Uninit<'r, [Limb; N]>,
+        a: &[Limb; N],
+        cpu: Option<Cpu>,
+    ) -> &'r mut [Limb; N] {
+        Self::array(self.as_modulus(cpu).sqr_mont((r.into(), a.as_slice())))
+    }
+
+    /// a = a**2 / R (mod n).
+    #[cfg(not(any(
+        all(target_arch = "aarch64", target_endian = "little"),
+        target_arch = "x86_64"
+    )))]
+    #[inline]
+    pub fn sqr_mont_in_place(&self, a: &mut [Limb; N], cpu: Option<Cpu>) {
+        let _: &mut [Limb; N] = Self::array(self.as_modulus(cpu).sqr_mont(a.as_mut_slice()));
+    }
+
+    #[inline]
+    fn as_modulus(&self, cpu: Option<Cpu>) -> Modulus<'_> {
+        Modulus {
+            n: &self.n,
+            n0: N0::from_limbs_unchecked_less_safe(&self.n0),
+            cpu,
+        }
+    }
+
+    #[inline]
+    fn array(r: Result<&mut [Limb], LimbSliceError>) -> &mut [Limb; N] {
+        match r.map(<&mut [Limb; N]>::try_from) {
+            Ok(Ok(r)) => r,
+            // Unreachable because the modulus, the inputs, and the result all
+            // have `N` limbs, and the constructor checked at compile time that
+            // `N` is in the range that every implementation supports.
+            Ok(Err(_)) | Err(_) => unreachable!(),
+        }
+    }
+}

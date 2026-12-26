@@ -40,12 +40,28 @@ cfg_if! {
         type AdxBmi2 = (Adx, Bmi2);
         type CpuMul = AdxBmi2;
         type CpuSelect = Avx2;
-    } else {
+    } else if #[cfg(all(target_arch = "aarch64", target_endian = "little"))] {
         use core::convert::Infallible;
         type CpuMul = Infallible;
         type CpuSelect = Infallible;
+    } else {
+        // There is no P-256 assembly, so scalar multiplication and squaring
+        // use the generic Montgomery multiplication.
+        use crate::arithmetic::montgomery;
+        type CpuMul = montgomery::Cpu;
+        type CpuSelect = core::convert::Infallible;
     }
 }
+
+#[cfg(not(any(
+    all(target_arch = "aarch64", target_endian = "little"),
+    target_arch = "x86_64"
+)))]
+static N_MODULUS: montgomery::ConstModulus<NUM_LIMBS> =
+    montgomery::ConstModulus::new(crate::arithmetic::limbs_from_hex(
+        "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+    ))
+    .unwrap();
 
 pub type CpuPoint = (Option<CpuMul>, Option<CpuSelect>);
 
@@ -289,7 +305,7 @@ impl Modulus for N {
     // Not inlined where it dispatches on `cpu`, so that a caller with many calls
     // doesn't get a copy of itself for each case.
     #[cfg_attr(target_arch = "x86_64", inline(never))]
-    fn mul<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
+    fn mul<'r>(self, r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
         let Self(cpu) = self;
         cfg_if! {
             if #[cfg(target_arch = "x86_64")] {
@@ -305,6 +321,7 @@ impl Modulus for N {
                         b: &Limbs,
                     );
                 }
+                let mut r = r;
                 if Option::<AdxBmi2>::is_some(&cpu) {
                     unsafe {
                         ecp_nistz256_ord_mul_mont_adx(r.reborrow_mut(), a, b);
@@ -316,7 +333,7 @@ impl Modulus for N {
                         r.assume_init()
                     }
                 }
-            } else {
+            } else if #[cfg(all(target_arch = "aarch64", target_endian = "little"))] {
                 prefixed_extern! {
                     unsafe fn p256_scalar_mul_mont(
                         r: Uninit<Limbs>,
@@ -325,10 +342,13 @@ impl Modulus for N {
                     );
                 }
                 let _ = cpu;
+                let mut r = r;
                 unsafe {
                     p256_scalar_mul_mont(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
+            } else {
+                N_MODULUS.mul_mont(r, a, b, cpu)
             }
         }
     }
@@ -358,7 +378,7 @@ impl N {
     #[cfg_attr(target_arch = "x86_64", inline(never))]
     pub fn sqr_repeated<'r>(
         self,
-        mut r: Uninit<'r, Limbs>,
+        r: Uninit<'r, Limbs>,
         a: &Limbs,
         rep: NonZero<LeakyWord>,
     ) -> &'r mut Limbs {
@@ -378,6 +398,7 @@ impl N {
                         rep: NonZero<LeakyWord>,
                     );
                 }
+                let mut r = r;
                 if Option::<AdxBmi2>::is_some(&cpu) {
                     unsafe {
                         ecp_nistz256_ord_sqr_mont_adx(r.reborrow_mut(), a, rep);
@@ -389,7 +410,7 @@ impl N {
                         r.assume_init()
                     }
                 }
-            } else {
+            } else if #[cfg(all(target_arch = "aarch64", target_endian = "little"))] {
                 prefixed_extern! {
                     unsafe fn p256_scalar_sqr_rep_mont(
                         r: Uninit<Limbs>,
@@ -398,10 +419,18 @@ impl N {
                     );
                 }
                 let _ = cpu;
+                let mut r = r;
                 unsafe {
                     p256_scalar_sqr_rep_mont(r.reborrow_mut(), a, rep);
                     r.assume_init()
                 }
+            } else {
+                // XXX: Inefficient. TODO: Make a dedicated squaring routine.
+                let r = N_MODULUS.sqr_mont(r, a, cpu);
+                for _ in 1..rep.get() {
+                    N_MODULUS.sqr_mont_in_place(r, cpu);
+                }
+                r
             }
         }
     }
