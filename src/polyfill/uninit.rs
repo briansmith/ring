@@ -48,3 +48,18 @@ impl<'target, T: Copy> Uninit<'target, T> {
         self.target.write(value)
     }
 }
+
+impl<'target, T, const N: usize> From<Uninit<'target, [T; N]>>
+    for super::slice::Uninit<'target, T>
+{
+    fn from(uninit: Uninit<'target, [T; N]>) -> Self {
+        let target: *mut MaybeUninit<[T; N]> = uninit.target;
+        let target: *mut [MaybeUninit<T>; N] = target.cast();
+        // SAFETY: `MaybeUninit<[T; N]>` and `[MaybeUninit<T>; N]` have the
+        // same size and alignment, and neither requires any of its bytes to be
+        // initialized. `uninit.target` was the only reference to the array,
+        // and we consumed it.
+        let target: &'target mut [MaybeUninit<T>; N] = unsafe { &mut *target };
+        Self::from(target.as_mut_slice())
+    }
+}

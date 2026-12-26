@@ -9,6 +9,12 @@ pub type Limbs = [Limb; LIMBS_USED];
 
 /// Writes the limbs of an `N0` value into `out` assuming `n` is odd.
 pub fn write_n0_assuming_odd(out: Uninit<'_, Limbs>, n: &Limbs) {
+    let _: &mut Limbs = out.write(n0_assuming_odd(n));
+}
+
+/// The limbs of an `N0` value for the modulus with the low limbs `n`, assuming
+/// `n` is odd.
+pub const fn n0_assuming_odd(n: &Limbs) -> Limbs {
     // a_lo = n (mod 2**LIMB_BITS).
     let &[n_lo, ..] = n;
 
@@ -33,12 +39,12 @@ pub fn write_n0_assuming_odd(out: Uninit<'_, Limbs>, n: &Limbs) {
             }
         }
     }
-    let _: &mut Limbs = out.write(r);
+    r
 }
 
 /// Compute -1/a (mod 2**32) assuming `a` is odd.
 #[inline(always)]
-fn u32_neg_inv_assuming_odd(a: Limb) -> u32 {
+const fn u32_neg_inv_assuming_odd(a: Limb) -> u32 {
     // Like BoringSSL, we use a variant of the idea in Colin Plumb's 1994
     // sci.crypt messages in the thread "Computing multiplicative inverses",
     // modified to calculate the *negative* inverse.
@@ -56,13 +62,15 @@ fn u32_neg_inv_assuming_odd(a: Limb) -> u32 {
     // iteration below, if we ever get around to verifying it.
     let mut x = a.wrapping_neg();
 
-    for _i in 1..5 {
+    let mut i = 1;
+    while i < 5 {
         // Invariant: x == -1/a (mod 2**(2**i)).
 
         // Colin Plumb (Apr 6, 1994, 8:41:35 PM): "[...] you can make the
         // iteration step x *= (2-a*x)". Since we need the negative inverse,
         // (2 - a*(-x)) == 2 + a*x == a*x + 2 (mod 2**32).
         x = x.wrapping_mul(a.wrapping_mul(x).wrapping_add(2));
+        i += 1;
     }
 
     x
@@ -71,8 +79,8 @@ fn u32_neg_inv_assuming_odd(a: Limb) -> u32 {
 /// Computes -1/a (mod 2**64) from inputs `x` and `a` where x = -1/a (mod 2**32).
 #[allow(dead_code)]
 #[inline(always)]
-fn u64_neg_inv_from_u32_neg_inv_assuming_odd(x: u32, a: u64) -> u64 {
-    let x = u64::from(x);
+const fn u64_neg_inv_from_u32_neg_inv_assuming_odd(x: u32, a: u64) -> u64 {
+    let x = x as u64;
     // Same as above, except `u64` instead of `u32`.
     x.wrapping_mul(a.wrapping_mul(x).wrapping_add(2))
 }
@@ -84,12 +92,12 @@ match_target_word_bits! {
         /// the 64-bit `n0` into two limbs.
         #[allow(dead_code)]
         #[inline(always)]
-        fn u32_2_neg_inv_from_u32_neg_inv_assuming_odd(
+        const fn u32_2_neg_inv_from_u32_neg_inv_assuming_odd(
             x_lo: u32,
             a: &[u32; 2],
         ) -> [u32; 2] {
             let &[a_lo, a_hi] = a;
-            let a = (u64::from(a_hi) << 32) | u64::from(a_lo);
+            let a = ((a_hi as u64) << 32) | (a_lo as u64);
             let x = u64_neg_inv_from_u32_neg_inv_assuming_odd(x_lo, a);
             #[allow(clippy::cast_possible_truncation)]
             let x_hi = (x >> 32) as u32;

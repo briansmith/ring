@@ -17,6 +17,10 @@
 
 use super::modulus::{FieldOrder, GroupOrder, Modulus};
 use crate::{
+    arithmetic::{
+        limbs_from_hex,
+        montgomery::{self, ConstModulus},
+    },
     limb::{LIMB_BITS, Limb},
     polyfill::{slots::Storage, uninit::Uninit},
 };
@@ -25,6 +29,18 @@ pub const NUM_LIMBS: usize = 384 / LIMB_BITS;
 const _: () = assert!(NUM_LIMBS * LIMB_BITS == 384);
 
 pub type Limbs = [Limb; NUM_LIMBS];
+
+pub type Cpu = montgomery::Cpu;
+
+static Q_MODULUS: ConstModulus<NUM_LIMBS> = ConstModulus::new(limbs_from_hex(
+    "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff",
+))
+.unwrap();
+
+static N_MODULUS: ConstModulus<NUM_LIMBS> = ConstModulus::new(limbs_from_hex(
+    "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973",
+))
+.unwrap();
 
 pub fn point_mul<'r>(
     mut r: Uninit<'r, [Limbs; 3]>,
@@ -74,26 +90,21 @@ pub fn point_double<'r>(mut r: Uninit<'r, [Limbs; 3]>, a: &[Limbs; 3]) -> &'r mu
     }
 }
 
-/// The group order.
+/// The group order, with the CPU features to use.
 #[derive(Clone, Copy)]
-pub struct N;
+pub struct N(pub Option<Cpu>);
 
 impl Modulus for N {
     type Limbs = Limbs;
 
-    fn mul<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
-        prefixed_extern! {
-            unsafe fn p384_scalar_mul_mont(r: Uninit<Limbs>, a: &Limbs, b: &Limbs);
-        }
-        unsafe {
-            p384_scalar_mul_mont(r.reborrow_mut(), a, b);
-            r.assume_init()
-        }
+    fn mul<'r>(self, r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
+        let Self(cpu) = self;
+        N_MODULUS.mul_mont(r, a, b, cpu)
     }
 
-    // XXX: Inefficient. TODO: Make a dedicated squaring routine.
     fn sqr<'r>(self, r: Uninit<'r, Limbs>, a: &Limbs) -> &'r mut Limbs {
-        self.mul(r, a, a)
+        let Self(cpu) = self;
+        N_MODULUS.sqr_mont(r, a, cpu)
     }
 }
 
@@ -193,26 +204,21 @@ impl GroupOrder for N {
     }
 }
 
-/// The field order.
+/// The field order, with the CPU features to use.
 #[derive(Clone, Copy)]
-pub struct Q;
+pub struct Q(pub Option<Cpu>);
 
 impl Modulus for Q {
     type Limbs = Limbs;
 
-    fn mul<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
-        prefixed_extern! {
-            unsafe fn p384_elem_mul_mont(r: Uninit<Limbs>, a: &Limbs, b: &Limbs);
-        }
-        unsafe {
-            p384_elem_mul_mont(r.reborrow_mut(), a, b);
-            r.assume_init()
-        }
+    fn mul<'r>(self, r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
+        let Self(cpu) = self;
+        Q_MODULUS.mul_mont(r, a, b, cpu)
     }
 
-    // XXX: Inefficient. TODO: Make a dedicated squaring routine.
     fn sqr<'r>(self, r: Uninit<'r, Limbs>, a: &Limbs) -> &'r mut Limbs {
-        self.mul(r, a, a)
+        let Self(cpu) = self;
+        Q_MODULUS.sqr_mont(r, a, cpu)
     }
 }
 

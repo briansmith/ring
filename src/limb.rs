@@ -63,7 +63,7 @@ pub const fn usize_from_limb(value: Limb) -> usize {
 /// less than 32 then this function won't be defined.
 #[allow(clippy::cast_possible_truncation)]
 #[inline(always)]
-pub fn truncate_u32(value: Limb) -> u32 {
+pub const fn truncate_u32(value: Limb) -> u32 {
     const { assert!(LIMB_BITS >= 32) };
     match_target_word_bits! {
         64 => { value as u32 },
