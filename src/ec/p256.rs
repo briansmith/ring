@@ -15,6 +15,7 @@
 //! Elements and scalars are fully reduced. Points are (X, Y, Z) in Jacobian
 //! coordinates, Montgomery-encoded, with Z == 0 for the point at infinity.
 
+use super::modulus::Modulus;
 use crate::{
     bb::LeakyWord,
     limb::{LIMB_BITS, Limb},
@@ -275,191 +276,204 @@ pub fn point_double<'r>(
     }
 }
 
-pub fn scalar_mul_mont<'r>(
-    mut r: Uninit<'r, Limbs>,
-    a: &Limbs,
-    b: &Limbs,
-    cpu: Option<CpuMul>,
-) -> &'r mut Limbs {
-    cfg_if! {
-        if #[cfg(target_arch = "x86_64")] {
-            prefixed_extern! {
-                unsafe fn ecp_nistz256_ord_mul_mont_adx(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    b: &Limbs,
-                );
-                unsafe fn ecp_nistz256_ord_mul_mont_nohw(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    b: &Limbs,
-                );
-            }
-            if Option::<AdxBmi2>::is_some(&cpu) {
-                unsafe {
-                    ecp_nistz256_ord_mul_mont_adx(r.reborrow_mut(), a, b);
-                    r.assume_init()
+/// The group order, with the CPU features to use.
+#[derive(Clone, Copy)]
+pub struct N(pub Option<CpuMul>);
+
+impl Modulus for N {
+    type Limbs = Limbs;
+
+    fn mul<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
+        let Self(cpu) = self;
+        cfg_if! {
+            if #[cfg(target_arch = "x86_64")] {
+                prefixed_extern! {
+                    unsafe fn ecp_nistz256_ord_mul_mont_adx(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        b: &Limbs,
+                    );
+                    unsafe fn ecp_nistz256_ord_mul_mont_nohw(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        b: &Limbs,
+                    );
+                }
+                if Option::<AdxBmi2>::is_some(&cpu) {
+                    unsafe {
+                        ecp_nistz256_ord_mul_mont_adx(r.reborrow_mut(), a, b);
+                        r.assume_init()
+                    }
+                } else {
+                    unsafe {
+                        ecp_nistz256_ord_mul_mont_nohw(r.reborrow_mut(), a, b);
+                        r.assume_init()
+                    }
                 }
             } else {
+                prefixed_extern! {
+                    unsafe fn p256_scalar_mul_mont(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        b: &Limbs,
+                    );
+                }
+                let _ = cpu;
                 unsafe {
-                    ecp_nistz256_ord_mul_mont_nohw(r.reborrow_mut(), a, b);
+                    p256_scalar_mul_mont(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
             }
-        } else {
-            prefixed_extern! {
-                unsafe fn p256_scalar_mul_mont(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    b: &Limbs,
-                );
-            }
-            let _ = cpu;
-            unsafe {
-                p256_scalar_mul_mont(r.reborrow_mut(), a, b);
-                r.assume_init()
+        }
+    }
+
+    #[inline]
+    fn sqr<'r>(self, r: Uninit<'r, Limbs>, a: &Limbs) -> &'r mut Limbs {
+        self.sqr_repeated(r, a, NonZero::<LeakyWord>::MIN)
+    }
+}
+
+impl N {
+    /// Writes `a` squared `rep` times.
+    pub fn sqr_repeated<'r>(
+        self,
+        mut r: Uninit<'r, Limbs>,
+        a: &Limbs,
+        rep: NonZero<LeakyWord>,
+    ) -> &'r mut Limbs {
+        let Self(cpu) = self;
+        const _: () = assert!(size_of::<LeakyWord>() == size_of::<Limb>());
+        cfg_if! {
+            if #[cfg(target_arch = "x86_64")] {
+                prefixed_extern! {
+                    unsafe fn ecp_nistz256_ord_sqr_mont_adx(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        rep: NonZero<LeakyWord>,
+                    );
+                    unsafe fn ecp_nistz256_ord_sqr_mont_nohw(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        rep: NonZero<LeakyWord>,
+                    );
+                }
+                if Option::<AdxBmi2>::is_some(&cpu) {
+                    unsafe {
+                        ecp_nistz256_ord_sqr_mont_adx(r.reborrow_mut(), a, rep);
+                        r.assume_init()
+                    }
+                } else {
+                    unsafe {
+                        ecp_nistz256_ord_sqr_mont_nohw(r.reborrow_mut(), a, rep);
+                        r.assume_init()
+                    }
+                }
+            } else {
+                prefixed_extern! {
+                    unsafe fn p256_scalar_sqr_rep_mont(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        rep: NonZero<LeakyWord>,
+                    );
+                }
+                let _ = cpu;
+                unsafe {
+                    p256_scalar_sqr_rep_mont(r.reborrow_mut(), a, rep);
+                    r.assume_init()
+                }
             }
         }
     }
 }
 
-/// Writes `a` squared `rep` times.
-pub fn scalar_sqr_rep_mont<'r>(
-    mut r: Uninit<'r, Limbs>,
-    a: &Limbs,
-    rep: NonZero<LeakyWord>,
-    cpu: Option<CpuMul>,
-) -> &'r mut Limbs {
-    const _: () = assert!(size_of::<LeakyWord>() == size_of::<Limb>());
-    cfg_if! {
-        if #[cfg(target_arch = "x86_64")] {
-            prefixed_extern! {
-                unsafe fn ecp_nistz256_ord_sqr_mont_adx(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    rep: NonZero<LeakyWord>,
-                );
-                unsafe fn ecp_nistz256_ord_sqr_mont_nohw(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    rep: NonZero<LeakyWord>,
-                );
-            }
-            if Option::<AdxBmi2>::is_some(&cpu) {
-                unsafe {
-                    ecp_nistz256_ord_sqr_mont_adx(r.reborrow_mut(), a, rep);
-                    r.assume_init()
+/// The field order, with the CPU features to use.
+#[derive(Clone, Copy)]
+pub struct Q(pub Option<CpuMul>);
+
+impl Modulus for Q {
+    type Limbs = Limbs;
+
+    fn mul<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs, b: &Limbs) -> &'r mut Limbs {
+        let Self(cpu) = self;
+        cfg_if! {
+            if #[cfg(target_arch = "x86_64")] {
+                prefixed_extern! {
+                    unsafe fn ecp_nistz256_mul_mont_adx(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        b: &Limbs,
+                    );
+                    unsafe fn ecp_nistz256_mul_mont_nohw(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        b: &Limbs,
+                    );
+                }
+                if Option::<AdxBmi2>::is_some(&cpu) {
+                    unsafe {
+                        ecp_nistz256_mul_mont_adx(r.reborrow_mut(), a, b);
+                        r.assume_init()
+                    }
+                } else {
+                    unsafe {
+                        ecp_nistz256_mul_mont_nohw(r.reborrow_mut(), a, b);
+                        r.assume_init()
+                    }
                 }
             } else {
+                prefixed_extern! {
+                    unsafe fn p256_mul_mont(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                        b: &Limbs,
+                    );
+                }
+                let _ = cpu;
                 unsafe {
-                    ecp_nistz256_ord_sqr_mont_nohw(r.reborrow_mut(), a, rep);
+                    p256_mul_mont(r.reborrow_mut(), a, b);
                     r.assume_init()
                 }
-            }
-        } else {
-            prefixed_extern! {
-                unsafe fn p256_scalar_sqr_rep_mont(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    rep: NonZero<LeakyWord>,
-                );
-            }
-            let _ = cpu;
-            unsafe {
-                p256_scalar_sqr_rep_mont(r.reborrow_mut(), a, rep);
-                r.assume_init()
             }
         }
     }
-}
 
-pub fn elem_mul_mont<'r>(
-    mut r: Uninit<'r, Limbs>,
-    a: &Limbs,
-    b: &Limbs,
-    cpu: Option<CpuMul>,
-) -> &'r mut Limbs {
-    cfg_if! {
-        if #[cfg(target_arch = "x86_64")] {
-            prefixed_extern! {
-                unsafe fn ecp_nistz256_mul_mont_adx(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    b: &Limbs,
-                );
-                unsafe fn ecp_nistz256_mul_mont_nohw(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    b: &Limbs,
-                );
-            }
-            if Option::<AdxBmi2>::is_some(&cpu) {
-                unsafe {
-                    ecp_nistz256_mul_mont_adx(r.reborrow_mut(), a, b);
-                    r.assume_init()
+    fn sqr<'r>(self, mut r: Uninit<'r, Limbs>, a: &Limbs) -> &'r mut Limbs {
+        let Self(cpu) = self;
+        cfg_if! {
+            if #[cfg(target_arch = "x86_64")] {
+                prefixed_extern! {
+                    unsafe fn ecp_nistz256_sqr_mont_adx(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                    );
+                    unsafe fn ecp_nistz256_sqr_mont_nohw(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                    );
+                }
+                if Option::<AdxBmi2>::is_some(&cpu) {
+                    unsafe {
+                        ecp_nistz256_sqr_mont_adx(r.reborrow_mut(), a);
+                        r.assume_init()
+                    }
+                } else {
+                    unsafe {
+                        ecp_nistz256_sqr_mont_nohw(r.reborrow_mut(), a);
+                        r.assume_init()
+                    }
                 }
             } else {
+                prefixed_extern! {
+                    unsafe fn p256_sqr_mont(
+                        r: Uninit<Limbs>,
+                        a: &Limbs,
+                    );
+                }
+                let _ = cpu;
                 unsafe {
-                    ecp_nistz256_mul_mont_nohw(r.reborrow_mut(), a, b);
+                    p256_sqr_mont(r.reborrow_mut(), a);
                     r.assume_init()
                 }
-            }
-        } else {
-            prefixed_extern! {
-                unsafe fn p256_mul_mont(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                    b: &Limbs,
-                );
-            }
-            let _ = cpu;
-            unsafe {
-                p256_mul_mont(r.reborrow_mut(), a, b);
-                r.assume_init()
-            }
-        }
-    }
-}
-
-pub fn elem_sqr_mont<'r>(
-    mut r: Uninit<'r, Limbs>,
-    a: &Limbs,
-    cpu: Option<CpuMul>,
-) -> &'r mut Limbs {
-    cfg_if! {
-        if #[cfg(target_arch = "x86_64")] {
-            prefixed_extern! {
-                unsafe fn ecp_nistz256_sqr_mont_adx(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                );
-                unsafe fn ecp_nistz256_sqr_mont_nohw(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                );
-            }
-            if Option::<AdxBmi2>::is_some(&cpu) {
-                unsafe {
-                    ecp_nistz256_sqr_mont_adx(r.reborrow_mut(), a);
-                    r.assume_init()
-                }
-            } else {
-                unsafe {
-                    ecp_nistz256_sqr_mont_nohw(r.reborrow_mut(), a);
-                    r.assume_init()
-                }
-            }
-        } else {
-            prefixed_extern! {
-                unsafe fn p256_sqr_mont(
-                    r: Uninit<Limbs>,
-                    a: &Limbs,
-                );
-            }
-            let _ = cpu;
-            unsafe {
-                p256_sqr_mont(r.reborrow_mut(), a);
-                r.assume_init()
             }
         }
     }

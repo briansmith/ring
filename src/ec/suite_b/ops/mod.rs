@@ -835,11 +835,10 @@ mod tests {
             &p256::SCALAR_OPS,
             |a, rep| {
                 let mut r = [0; elem::NumLimbs::MAX];
-                let _ = crate::ec::p256::scalar_sqr_rep_mont(
+                let _ = crate::ec::p256::N(cpu::features().get_feature()).sqr_repeated(
                     elem::prefix_mut(&mut r).into(),
                     elem::prefix(a),
                     rep,
-                    cpu::features().get_feature(),
                 );
                 r
             },
