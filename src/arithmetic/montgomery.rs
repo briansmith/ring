@@ -20,7 +20,6 @@ use super::LimbSliceError;
 use super::MIN_LIMBS;
 pub use super::n0::N0;
 use crate::{
-    cpu,
     error::LenMismatchError,
     limb::Limb,
     polyfill::{
@@ -126,60 +125,122 @@ impl ProductEncoding for (RRR, RInverse) {
     type Output = <(RInverse, RRR) as ProductEncoding>::Output;
 }
 
-#[inline(always)]
-pub(super) fn limbs_mul_mont<'o>(
-    in_out: impl AliasingSlices<'o, Limb, 2>,
-    n: &[Limb],
-    n0: N0<'_>,
-    cpu: cpu::Features,
-) -> Result<&'o mut [Limb], LimbSliceError> {
-    #[allow(dead_code)]
-    const MOD_FALLBACK: usize = 1; // No restriction.
-    cfg_if! {
-        if #[cfg(all(target_arch = "aarch64", target_endian = "little"))] {
-            let _: cpu::Features = cpu;
-            super::limbs::aarch64::mul_mont(in_out, n, n0)
-        } else if #[cfg(all(target_arch = "arm", target_endian = "little"))] {
-            const MIN_8X: usize = 8;
-            const MOD_8X: usize = 8;
-            if n.len() >= MIN_8X && n.len() % MOD_8X == 0 {
-                use crate::cpu::{GetFeature as _, arm::Neon};
-                if let Some(cpu) = cpu.get_feature() {
-                    return bn_mul_mont_ffi!(in_out, n, n0, cpu, unsafe {
-                        (MIN_8X, MOD_8X, Neon) => bn_mul8x_mont_neon
-                    });
+cfg_if! {
+    if #[cfg(all(target_arch = "arm", target_endian = "little"))] {
+        /// The CPU feature that multiplication and squaring dispatch on.
+        pub(crate) type Cpu = crate::cpu::arm::Neon;
+    } else if #[cfg(target_arch = "x86")] {
+        /// The CPU feature that multiplication and squaring dispatch on.
+        pub(crate) type Cpu = crate::cpu::intel::Sse2;
+    } else if #[cfg(target_arch = "x86_64")] {
+        use crate::cpu::intel::{Adx, Bmi1, Bmi2};
+        /// The CPU features that multiplication and squaring dispatch on. Only
+        /// some of the functions for exponentiation use BMI1, but every CPU
+        /// that has ADX has it, so all of them dispatch on the same thing.
+        pub(crate) type Cpu = (Adx, Bmi1, Bmi2);
+    } else {
+        /// Multiplication and squaring don't dispatch on any CPU feature.
+        pub(crate) type Cpu = core::convert::Infallible;
+    }
+}
+
+/// A modulus, together with the values that Montgomery multiplication modulo it
+/// uses.
+#[derive(Clone, Copy)]
+pub(super) struct Modulus<'a> {
+    pub(super) n: &'a [Limb],
+    pub(super) n0: N0<'a>,
+    pub(super) cpu: Option<Cpu>,
+}
+
+impl Modulus<'_> {
+    /// r = a * b / R (mod n).
+    #[inline(always)]
+    pub fn mul_mont<'o>(
+        self,
+        in_out: impl AliasingSlices<'o, Limb, 2>,
+    ) -> Result<&'o mut [Limb], LimbSliceError> {
+        let Self { n, n0, cpu } = self;
+        #[allow(dead_code)]
+        const MOD_FALLBACK: usize = 1; // No restriction.
+        cfg_if! {
+            if #[cfg(all(target_arch = "aarch64", target_endian = "little"))] {
+                let _: Option<Cpu> = cpu;
+                super::limbs::aarch64::mul_mont(in_out, n, n0)
+            } else if #[cfg(all(target_arch = "arm", target_endian = "little"))] {
+                const MIN_8X: usize = 8;
+                const MOD_8X: usize = 8;
+                if n.len() >= MIN_8X && n.len() % MOD_8X == 0 {
+                    use crate::cpu::arm::Neon;
+                    if let Some(cpu) = cpu {
+                        return bn_mul_mont_ffi!(in_out, n, n0, cpu, unsafe {
+                            (MIN_8X, MOD_8X, Neon) => bn_mul8x_mont_neon
+                        });
+                    }
                 }
-            }
-            // The ARM version of `bn_mul_mont_nohw` has a minimum of 2.
-            const _MIN_LIMBS_AT_LEAST_2: () = assert!(MIN_LIMBS >= 2);
-            bn_mul_mont_ffi!(in_out, n, n0, (), unsafe {
-                (MIN_LIMBS, MOD_FALLBACK, ()) => bn_mul_mont_nohw
-            })
-        } else if #[cfg(target_arch = "x86")] {
-            use crate::{cpu::GetFeature as _, cpu::intel::Sse2};
-            // The X86 implementation of `bn_mul_mont_sse2` has a minimum of 4.
-            const _MIN_LIMBS_AT_LEAST_4: () = assert!(MIN_LIMBS >= 4);
-            if let Some(cpu) = cpu.get_feature() {
-                bn_mul_mont_ffi!(in_out, n, n0, cpu, unsafe {
-                    (MIN_LIMBS, MOD_FALLBACK, Sse2) => bn_mul_mont_sse2
+                // The ARM version of `bn_mul_mont_nohw` has a minimum of 2.
+                const _MIN_LIMBS_AT_LEAST_2: () = assert!(MIN_LIMBS >= 2);
+                bn_mul_mont_ffi!(in_out, n, n0, (), unsafe {
+                    (MIN_LIMBS, MOD_FALLBACK, ()) => bn_mul_mont_nohw
+                })
+            } else if #[cfg(target_arch = "x86")] {
+                use crate::cpu::intel::Sse2;
+                // The X86 implementation of `bn_mul_mont_sse2` has a minimum of 4.
+                const _MIN_LIMBS_AT_LEAST_4: () = assert!(MIN_LIMBS >= 4);
+                if let Some(cpu) = cpu {
+                    bn_mul_mont_ffi!(in_out, n, n0, cpu, unsafe {
+                        (MIN_LIMBS, MOD_FALLBACK, Sse2) => bn_mul_mont_sse2
+                    })
+                } else {
+                    super::limbs::fallback::mont::limbs_mul_mont(in_out, n, n0)
+                }
+            } else if #[cfg(target_arch = "x86_64")] {
+                use super::limbs::x86_64;
+                if n.len() >= x86_64::mont::MIN_4X {
+                    if let (n, []) = n.as_chunks() {
+                        return x86_64::mont::mul_mont5_4x(in_out, n, n0, cpu);
+                    }
+                }
+                bn_mul_mont_ffi!(in_out, n, n0, (), unsafe {
+                    (MIN_LIMBS, MOD_FALLBACK, ()) => bn_mul_mont_sse2
                 })
             } else {
+                let _: Option<Cpu> = cpu;
                 super::limbs::fallback::mont::limbs_mul_mont(in_out, n, n0)
             }
-        } else if #[cfg(target_arch = "x86_64")] {
-            use crate::{cpu::GetFeature as _};
-            use super::limbs::x86_64;
-            if n.len() >= x86_64::mont::MIN_4X {
-                if let (n, []) = n.as_chunks() {
-                    return x86_64::mont::mul_mont5_4x(in_out, n, n0, cpu.get_feature());
-                }
-            }
-            bn_mul_mont_ffi!(in_out, n, n0, (), unsafe {
-                (MIN_LIMBS, MOD_FALLBACK, ()) => bn_mul_mont_sse2
-            })
-        } else {
-            super::limbs::fallback::mont::limbs_mul_mont(in_out, n, n0)
         }
+    }
+
+    /// r = a**2 / R (mod n).
+    #[inline]
+    pub fn sqr_mont<'o, InOut>(self, in_out: InOut) -> Result<&'o mut [Limb], LimbSliceError>
+    where
+        InOut: AliasingSlices<'o, Limb, 1> + AliasSrc<0>,
+        <InOut as AliasSrc<0>>::Output: AliasingSlices<'o, Limb, 2>,
+    {
+        #[cfg(any(
+            all(target_arch = "aarch64", target_endian = "little"),
+            target_arch = "x86_64"
+        ))]
+        let Self { n, n0, .. } = self;
+
+        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        {
+            use super::limbs::aarch64;
+            if let (n, []) = n.as_chunks() {
+                return aarch64::sqr_mont5(in_out, n, n0);
+            }
+        }
+
+        #[cfg(target_arch = "x86_64")]
+        {
+            use super::limbs::x86_64;
+            if let (n, []) = n.as_chunks() {
+                return x86_64::mont::sqr_mont5(in_out, n, n0, self.cpu);
+            }
+        }
+
+        self.mul_mont(in_out.alias_src())
     }
 }
 
@@ -219,35 +280,4 @@ pub(super) fn limbs_from_mont_in_place<'o>(
     })
     .map_err(|_| LenMismatchError::new(r_len))?;
     Ok(unsafe { r.assume_init() })
-}
-
-/// r = r**2
-pub(super) fn limbs_square_mont<'o, InOut>(
-    in_out: InOut,
-    n: &[Limb],
-    n0: N0<'_>,
-    cpu: cpu::Features,
-) -> Result<&'o mut [Limb], LimbSliceError>
-where
-    InOut: AliasingSlices<'o, Limb, 1> + AliasSrc<0>,
-    <InOut as AliasSrc<0>>::Output: AliasingSlices<'o, Limb, 2>,
-{
-    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-    {
-        use super::limbs::aarch64;
-        if let (n, []) = n.as_chunks() {
-            return aarch64::sqr_mont5(in_out, n, n0);
-        }
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    {
-        use super::limbs::x86_64;
-        use crate::cpu::GetFeature as _;
-        if let (n, []) = n.as_chunks() {
-            return x86_64::mont::sqr_mont5(in_out, n, n0, cpu.get_feature());
-        }
-    }
-
-    limbs_mul_mont(in_out.alias_src(), n, n0, cpu)
 }

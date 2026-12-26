@@ -22,15 +22,11 @@ use crate::polyfill::{self, SmallerChunks, StartMutPtr, slice::Uninit};
 use super::super::super::{
     LimbSliceError, MAX_LIMBS,
     limbs512::storage::{check_common, check_common_with_n},
+    montgomery::Cpu,
     n0::N0,
 };
 use crate::{
-    c,
-    cpu::intel::{Adx, Bmi1, Bmi2},
-    error::LenMismatchError,
-    limb::Limb,
-    polyfill::slice::AliasingSlices,
-    window5::Window5,
+    c, error::LenMismatchError, limb::Limb, polyfill::slice::AliasingSlices, window5::Window5,
 };
 use core::{mem::MaybeUninit, num::NonZero};
 
@@ -43,14 +39,9 @@ pub(in super::super::super) fn mul_mont5<'o>(
     b: &[Limb],
     m: &[[Limb; 8]],
     n0: N0<'_>,
-    maybe_adx_bmi2: Option<(Adx, Bmi2)>,
+    cpu: Option<Cpu>,
 ) -> Result<&'o mut [Limb], LimbSliceError> {
-    mul_mont5_4x(
-        (r, a, b),
-        SmallerChunks::as_smaller_chunks(m),
-        n0,
-        maybe_adx_bmi2,
-    )
+    mul_mont5_4x((r, a, b), SmallerChunks::as_smaller_chunks(m), n0, cpu)
 }
 
 pub const MIN_4X: usize = 8;
@@ -60,13 +51,13 @@ pub(in super::super::super) fn mul_mont5_4x<'o>(
     in_out: impl AliasingSlices<'o, Limb, 2>,
     n: &[[Limb; 4]],
     n0: N0<'_>,
-    maybe_adx_bmi2: Option<(Adx, Bmi2)>,
+    cpu: Option<Cpu>,
 ) -> Result<&'o mut [Limb], LimbSliceError> {
     const MOD_4X: usize = 4;
     let n = n.as_flattened();
-    if let Some(cpu) = maybe_adx_bmi2 {
+    if let Some(cpu) = cpu {
         bn_mul_mont_ffi!(in_out, n, n0, cpu, unsafe {
-            (MIN_4X, MOD_4X, (Adx, Bmi2)) => bn_mulx4x_mont
+            (MIN_4X, MOD_4X, Cpu) => bn_mulx4x_mont
         })
     } else {
         bn_mul_mont_ffi!(in_out, n, n0, (), unsafe {
@@ -80,7 +71,7 @@ pub(in super::super::super) fn sqr_mont5<'o>(
     in_out: impl AliasingSlices<'o, Limb, 1>,
     n: &[[Limb; 8]],
     n0: N0<'_>,
-    maybe_adx_bmi2: Option<(Adx, Bmi2)>,
+    cpu: Option<Cpu>,
 ) -> Result<&'o mut [Limb], LimbSliceError> {
     prefixed_extern! {
         // `r` and/or 'a' may alias.
@@ -104,7 +95,7 @@ pub(in super::super::super) fn sqr_mont5<'o>(
     }
 
     // `Limb::from(mulx_adx.is_some())`, but intentionally branchy.
-    let mulx_adx_capable = match maybe_adx_bmi2 {
+    let mulx_adx_capable = match cpu {
         Some(_) => Limb::from(true),
         None => Limb::from(false),
     };
@@ -154,7 +145,7 @@ pub(in super::super::super) unsafe fn mul_mont_gather5_amm(
     n: &[[Limb; 8]],
     n0: N0<'_>,
     power: Window5,
-    maybe_adx_bmi1_bmi2: Option<(Adx, Bmi1, Bmi2)>,
+    cpu: Option<Cpu>,
 ) -> Result<(), LimbSliceError> {
     prefixed_extern! {
         // Upstream has `num: c_int` and `power: c_int`; see
@@ -191,7 +182,7 @@ pub(in super::super::super) unsafe fn mul_mont_gather5_amm(
     let n = n.as_flattened();
     let n = n.as_ptr();
     // SAFETY: We assume entry `power` was previously scattered into the tamble.
-    if maybe_adx_bmi1_bmi2.is_some() {
+    if cpu.is_some() {
         unsafe { bn_mulx4x_mont_gather5(r, a, table, n, n0, num_limbs, power) }
     } else {
         unsafe { bn_mul4x_mont_gather5(r, a, table, n, n0, num_limbs, power) }
@@ -207,7 +198,7 @@ pub(in super::super::super) fn power5_amm(
     n: &[[Limb; 8]],
     n0: N0<'_>,
     power: Window5,
-    maybe_adx_bmi1_bmi2: Option<(Adx, Bmi1, Bmi2)>,
+    cpu: Option<Cpu>,
 ) -> Result<(), LimbSliceError> {
     prefixed_extern! {
         // Upstream has `num: c_int` and `power: c_int`; see
@@ -240,7 +231,7 @@ pub(in super::super::super) fn power5_amm(
     let table = table.as_ptr();
     let n = n.as_flattened();
     let n = n.as_ptr();
-    if maybe_adx_bmi1_bmi2.is_some() {
+    if cpu.is_some() {
         unsafe { bn_powerx5(r, a, table, n, n0, num_limbs, power) }
     } else {
         unsafe { bn_power5_nohw(r, a, table, n, n0, num_limbs, power) }
