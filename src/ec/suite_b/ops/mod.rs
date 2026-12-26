@@ -15,12 +15,11 @@
 use crate::{
     arithmetic::limbs_from_hex,
     arithmetic::montgomery::*,
-    bb::LeakyWord,
     cpu,
     error::{self, LenMismatchError},
     limb::*,
 };
-use core::{marker::PhantomData, num::NonZero};
+use core::marker::PhantomData;
 
 use elem::mul_mont;
 
@@ -460,20 +459,6 @@ impl Modulus<N> {
     }
 }
 
-// Returns `a` squared `rep` times.
-fn elem_sqr_rep(
-    ops: &CommonOps,
-    a: &Elem<R>,
-    rep: NonZero<LeakyWord>,
-    cpu: cpu::Features,
-) -> Elem<R> {
-    let mut r = ops.elem_squared(a, cpu);
-    for _ in 1..rep.get() {
-        r = ops.elem_squared(&r, cpu);
-    }
-    r
-}
-
 #[inline]
 pub(super) fn scalar_parse_big_endian_variable(
     n: &Modulus<N>,
@@ -536,8 +521,9 @@ fn unwrap_impossible_len_mismatch_error<T>(LenMismatchError { .. }: LenMismatchE
 mod tests {
     extern crate alloc;
     use super::*;
-    use crate::{cpu::GetFeature as _, testutil as test};
+    use crate::{bb::LeakyWord, cpu::GetFeature as _, testutil as test};
     use alloc::{format, vec, vec::Vec};
+    use core::num::NonZero;
 
     const ZERO_SCALAR: Scalar = Scalar {
         limbs: [0; elem::NumLimbs::MAX],
