@@ -171,7 +171,7 @@ libc = { version = "0.2.172", default-features = false }
 libc = { version = "0.2.172", default-features = false }
 
 [target.'cfg(all(target_arch = "aarch64", target_os = "windows"))'.dependencies]
-windows-link = { version = "0.2.1" }
+windows-link = { version = "0.101" }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
 wasm-bindgen-test = { version = "0.3.64", default-features = false, features = ["std"] }
