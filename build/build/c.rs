@@ -163,11 +163,18 @@ fn configure_cc(
 
     // Allow cross-compiling without a target sysroot for these targets.
     if (target.arch == WASM32)
+        || (target.os == NONE)
         || (target.os == "linux" && target.env == "musl" && target.arch != X86_64)
     {
         // TODO: Expand this to non-clang compilers in 0.17.0 if practical.
         if compiler.is_like_clang() {
             let _ = c.flag("-nostdlibinc");
+            let _ = c.define("RING_CORE_NOSTDLIBINC", "1");
+        } else if compiler.is_like_gnu() && target.os == NONE {
+            // GCC has no `-nostdlibinc`. Its own <stdint.h> forwards to the
+            // libc's <stdint.h> unless compiling freestanding, so a bare-metal
+            // GCC toolchain without a libc needs `-ffreestanding`.
+            let _ = c.flag("-ffreestanding");
             let _ = c.define("RING_CORE_NOSTDLIBINC", "1");
         }
     }
